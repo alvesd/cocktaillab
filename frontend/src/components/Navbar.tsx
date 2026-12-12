@@ -43,16 +43,16 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#e2b86b]/15 bg-[#0e0e10]/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6 lg:flex-nowrap">
         {/* Brand + Bar Switcher */}
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-3">
           <button
             type="button"
             onClick={() => onSelectTab('lounge')}
-            className="flex items-center gap-2.5 text-left"
+            className="flex items-center gap-2 text-left"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e2b86b]/35 bg-[#1a1814] text-[#e2b86b] shadow-[0_0_20px_-6px_rgba(226,184,107,0.45)]">
-              <Martini className="h-4.5 w-4.5" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#e2b86b]/35 bg-[#1a1814] text-[#e2b86b] shadow-[0_0_20px_-6px_rgba(226,184,107,0.45)]">
+              <Martini className="h-4 w-4" />
             </span>
             <span className="font-display text-2xl font-semibold tracking-wide text-[#f4efe6]">
               Cocktail<span className="text-[#e2b86b]">Lab</span>
@@ -65,9 +65,9 @@ export function Navbar({
               type="button"
               onClick={() => setBarMenuOpen((v) => !v)}
               aria-expanded={barMenuOpen}
-              className="flex items-center gap-2 rounded-xl border border-[#e2b86b]/20 bg-[#17171b] px-3 py-1.5 text-xs font-medium text-[#f4efe6] transition hover:border-[#e2b86b]/45"
+              className="flex items-center gap-1.5 rounded-xl border border-[#e2b86b]/20 bg-[#17171b] px-2.5 py-1.5 text-xs font-medium text-[#f4efe6] transition hover:border-[#e2b86b]/45"
             >
-              <span className="max-w-[160px] truncate sm:max-w-[210px]">{activeBar.name}</span>
+              <span className="max-w-[140px] truncate xl:max-w-[190px]">{activeBar.name}</span>
               <ChevronDown className="h-3.5 w-3.5 text-[#e2b86b]" />
             </button>
 
@@ -204,7 +204,7 @@ export function Navbar({
           <button
             type="button"
             onClick={onOpenShareMenu}
-            className="btn-gold flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs"
+            className="btn-gold flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs"
           >
             <QrCode className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Share Menu</span>
