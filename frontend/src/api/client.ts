@@ -112,6 +112,17 @@ export class BarAssistantClient {
     });
   }
 
+  async updateBar(
+    id: number,
+    payload: { name: string; subtitle?: string | null; description?: string | null }
+  ): Promise<Bar> {
+    return this.request(`/bars/${id}`, {
+      method: 'PUT',
+      includeBarHeader: false,
+      body: JSON.stringify(payload),
+    });
+  }
+
   async joinBar(inviteCode: string): Promise<Bar> {
     return this.request('/bars/join', {
       method: 'POST',
