@@ -1,0 +1,18 @@
+export const theme = {
+  bg: '#0e0e10',
+  surface: '#16161b',
+  surfaceElevated: '#1d1d24',
+  border: 'rgba(226, 184, 107, 0.22)',
+  borderStrong: 'rgba(226, 184, 107, 0.48)',
+  gold: '#e2b86b',
+  goldLight: '#f3d79e',
+  goldDim: 'rgba(226, 184, 107, 0.14)',
+  cream: '#f4efe6',
+  muted: '#b5aba0',
+  subtle: '#8b8177',
+  emerald: '#34d399',
+  emeraldBg: 'rgba(16, 185, 129, 0.14)',
+  amber: '#fbbf24',
+  amberBg: 'rgba(245, 158, 11, 0.14)',
+  rose: '#fb7185',
+} as const;
