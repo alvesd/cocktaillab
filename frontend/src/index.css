@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-obsidian: #0e0e10;
+  --color-obsidian-soft: #141417;
+  --color-obsidian-elevated: #1a1a1f;
+  --color-champagne: #e2b86b;
+  --color-champagne-light: #f3d79e;
+  --color-amber-glow: #c88d3a;
+  --color-cream: #f4efe6;
+  --color-cream-muted: #b5aba0;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-obsidian);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(226, 184, 107, 0.08), transparent 65%),
+    radial-gradient(ellipse 60% 40% at 90% 100%, rgba(200, 141, 58, 0.05), transparent 60%);
+  background-attachment: fixed;
+  color: var(--color-cream);
+  min-height: 100dvh;
+}
+
+.font-display {
+  font-family: var(--font-serif);
+}
+
+.glass-card {
+  background: linear-gradient(155deg, rgba(28, 28, 33, 0.84) 0%, rgba(18, 18, 21, 0.9) 100%);
+  border: 1px solid rgba(226, 184, 107, 0.16);
+  backdrop-filter: blur(16px);
+  box-shadow:
+    0 12px 32px -12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 0 rgba(243, 215, 158, 0.08);
+}
+
+.glass-card-hover {
+  transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
+}
+
+.glass-card-hover:hover {
+  border-color: rgba(226, 184, 107, 0.42);
+  box-shadow:
+    0 18px 40px -12px rgba(0, 0, 0, 0.78),
+    0 0 24px -8px rgba(226, 184, 107, 0.22),
+    inset 0 1px 0 0 rgba(243, 215, 158, 0.14);
+}
+
+.gold-banner {
+  background: linear-gradient(125deg, rgba(226, 184, 107, 0.14) 0%, rgba(26, 23, 18, 0.92) 55%, rgba(200, 141, 58, 0.1) 100%);
+  border: 1px solid rgba(226, 184, 107, 0.35);
+  box-shadow:
+    0 0 36px -14px rgba(226, 184, 107, 0.28),
+    inset 0 1px 0 0 rgba(243, 215, 158, 0.18);
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, #e8c37c 0%, #d4a44e 100%);
+  color: #12100c;
+  font-weight: 600;
+  border: 1px solid rgba(255, 240, 200, 0.35);
+  box-shadow: 0 6px 20px -6px rgba(226, 184, 107, 0.45);
+  transition: filter 150ms ease, transform 150ms ease;
+}
+
+.btn-gold:hover {
+  filter: brightness(1.07);
+}
+
+.btn-gold:active {
+  transform: translateY(0.5px);
+}
+
+/* Native <dialog> modal scroll containment & backdrop per Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-cream);
+  max-width: min(94vw, 56rem);
+  max-height: 90dvh;
+  overflow: visible;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(6, 6, 8, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+@media (forced-colors: active) {
+  .glass-card,
+  .gold-banner {
+    border: 1px solid CanvasText;
+  }
+  .btn-gold {
+    border: 2px solid ButtonText;
+  }
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0e0e10;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(226, 184, 107, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 184, 107, 0.4);
+}
