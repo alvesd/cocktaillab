@@ -13,11 +13,14 @@ services:
       - cocktaillab_net
 
   cocktaillab-redis:
-    image: redis:alpine
+    image: cgr.dev/chainguard/redis:latest
     container_name: cocktaillab-redis
     restart: unless-stopped
-    environment:
-      - ALLOW_EMPTY_PASSWORD=yes
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
     networks:
       - cocktaillab_net
 
@@ -49,13 +52,16 @@ services:
     restart: unless-stopped
     depends_on:
       - cocktaillab-api
-    environment:
-      - API_UPSTREAM=http://cocktaillab-api:8080
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - /opt/cocktaillab/certs:/etc/nginx/certs:ro
     ports:
-      - "3100:80"
-      - "3443:443"
+      - "3100:8080"
+      - "3443:8443"
     networks:
       - cocktaillab_net
 
