@@ -16,6 +16,7 @@ services:
     image: cgr.dev/chainguard/redis:latest
     container_name: cocktaillab-redis
     restart: unless-stopped
+    command: ["--save", "", "--appendonly", "no"]
     read_only: true
     tmpfs:
       - /tmp
