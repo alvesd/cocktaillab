@@ -12,7 +12,13 @@ import { CocktailEditorModal } from './components/CocktailEditorModal';
 import { ImportRecipeModal } from './components/ImportRecipeModal';
 import { ServerAuthModal } from './components/ServerAuthModal';
 import { BarManagementModal } from './components/BarManagementModal';
+import { PublicMenuStandalone } from './views/PublicMenuStandalone';
 import type { Cocktail } from './types/barAssistant';
+
+function isPublicMenuMode(): boolean {
+  const host = window.location.hostname.toLowerCase();
+  return host.startsWith('menu.') || window.location.pathname.startsWith('/menu/');
+}
 
 function AppShell() {
   const { cocktails, error } = useBar();
@@ -113,6 +119,10 @@ function AppShell() {
 }
 
 export default function App() {
+  if (isPublicMenuMode()) {
+    return <PublicMenuStandalone />;
+  }
+
   return (
     <BarProvider>
       <AppShell />
