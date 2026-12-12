@@ -29,7 +29,7 @@ services:
       - cocktaillab-meilisearch
       - cocktaillab-redis
     environment:
-      - APP_URL=http://192.168.5.25:3100
+      - APP_URL=https://bar.alves.us
       - LOG_CHANNEL=stderr
       - MEILISEARCH_HOST=http://cocktaillab-meilisearch:7700
       - MEILISEARCH_KEY=${MEILI_MASTER_KEY:-cocktaillabMasterKey2026SecureLongKey}
@@ -51,8 +51,11 @@ services:
       - cocktaillab-api
     environment:
       - API_UPSTREAM=http://cocktaillab-api:8080
+    volumes:
+      - /opt/cocktaillab/certs:/etc/nginx/certs:ro
     ports:
       - "3100:80"
+      - "3443:443"
     networks:
       - cocktaillab_net
 
