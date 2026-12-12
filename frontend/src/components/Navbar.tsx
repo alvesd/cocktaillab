@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ChevronDown,
   FlaskConical,
+  FolderHeart,
   LayoutDashboard,
   Martini,
   Plus,
@@ -13,7 +14,7 @@ import {
 import { useBar } from '../context/BarContext';
 import type { UnitSystem } from '../types/barAssistant';
 
-export type NavTab = 'lounge' | 'cocktails' | 'shelf' | 'menu' | 'lab';
+export type NavTab = 'lounge' | 'cocktails' | 'shelf' | 'collections' | 'menu' | 'lab';
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -26,9 +27,10 @@ interface NavbarProps {
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'lounge', label: 'Lounge', icon: LayoutDashboard },
   { id: 'cocktails', label: 'Cocktails', icon: Martini },
-  { id: 'shelf', label: 'My Shelf', icon: Wine },
-  { id: 'menu', label: 'Guest Menu', icon: QrCode },
-  { id: 'lab', label: 'Mixology Lab', icon: FlaskConical },
+  { id: 'shelf', label: 'Shelf', icon: Wine },
+  { id: 'collections', label: 'Collections', icon: FolderHeart },
+  { id: 'menu', label: 'Menu', icon: QrCode },
+  { id: 'lab', label: 'Lab', icon: FlaskConical },
 ];
 
 export function Navbar({

@@ -177,3 +177,34 @@ export interface ShelfPhotoResult {
   matched: Array<{ id: number; name: string; confidence: number }>;
   unmatched: string[];
 }
+
+export interface Collection {
+  id: number;
+  name: string;
+  description: string | null;
+  is_bar_shared: boolean;
+  cocktails: number[];
+}
+
+export interface CreateCocktailInput {
+  name: string;
+  description?: string;
+  instructions: string;
+  garnish?: string;
+  source?: string;
+  author?: string;
+  origin_bar?: string;
+  glass_name?: string;
+  method_name?: string;
+  abv?: number;
+  tags?: string[];
+  image_url?: string;
+  ingredients: Array<{
+    ingredient_id: number;
+    amount: number;
+    units: string;
+    optional?: boolean;
+    note?: string;
+  }>;
+}
+

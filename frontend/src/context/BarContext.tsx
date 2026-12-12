@@ -3,6 +3,7 @@ import { BarAssistantClient } from '../api/client';
 import {
   DEMO_BARS,
   DEMO_COCKTAILS,
+  DEMO_COLLECTIONS,
   DEMO_INGREDIENTS,
   DEMO_MENU,
   DEMO_RECOMMENDED_INGREDIENTS,
@@ -11,6 +12,8 @@ import type {
   Bar,
   BarTotalStats,
   Cocktail,
+  Collection,
+  CreateCocktailInput,
   Ingredient,
   MenuPublic,
   RecommendedIngredient,
@@ -28,6 +31,7 @@ interface BarContextValue {
   stats: BarTotalStats;
   cocktails: Cocktail[];
   ingredients: Ingredient[];
+  collections: Collection[];
   recommendedIngredients: RecommendedIngredient[];
   menu: MenuPublic;
   unit: UnitSystem;
@@ -45,6 +49,18 @@ interface BarContextValue {
   scanShelfPhoto: (file: File) => Promise<{ matchedNames: string[] }>;
   createBar: (name: string, subtitle?: string) => Promise<void>;
   joinBarByCode: (inviteCode: string) => Promise<void>;
+  createCocktail: (input: CreateCocktailInput) => Promise<Cocktail>;
+  updateCocktail: (id: number, input: CreateCocktailInput) => Promise<Cocktail>;
+  deleteCocktail: (id: number) => Promise<void>;
+  importRecipeFromUrl: (url: string) => Promise<Cocktail>;
+  importRecipeFromText: (text: string) => Promise<Cocktail>;
+  createCollection: (name: string, description: string, isShared: boolean) => Promise<void>;
+  toggleCocktailInCollection: (collectionId: number, cocktailId: number) => Promise<void>;
+  deleteCollection: (collectionId: number) => Promise<void>;
+  addCocktailToMenuCategory: (categoryName: string, cocktailId: number, price?: number) => void;
+  removeCocktailFromMenuCategory: (categoryName: string, cocktailName: string) => void;
+  addMenuCategory: (name: string, subtitle?: string) => void;
+  addCustomBottle: (name: string, category: string, strength: number, origin?: string) => Promise<void>;
 }
 
 const BarContext = createContext<BarContextValue | null>(null);
@@ -99,6 +115,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
 
   const [cocktails, setCocktails] = useState<Cocktail[]>(DEMO_COCKTAILS);
   const [ingredients, setIngredients] = useState<Ingredient[]>(DEMO_INGREDIENTS);
+  const [collections, setCollections] = useState<Collection[]>(DEMO_COLLECTIONS);
   const [recommendedIngredients, setRecommendedIngredients] = useState<RecommendedIngredient[]>(
     DEMO_RECOMMENDED_INGREDIENTS
   );
@@ -433,6 +450,327 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     setActiveBarIdState(demoJoined.id);
   };
 
+  const createCocktail = async (input: CreateCocktailInput): Promise<Cocktail> => {
+    if (mode === 'live') {
+      const created = await client.createCocktail(input);
+      setCocktails((prev) => [created, ...prev]);
+      return created;
+    }
+
+    const mappedIngredients = input.ingredients.map((item, idx) => {
+      const ing = ingredients.find((i) => i.id === item.ingredient_id);
+      return {
+        sort: idx + 1,
+        amount: item.amount,
+        units: item.units,
+        optional: Boolean(item.optional),
+        note: item.note || null,
+        in_bar_shelf: ing?.in_bar_shelf ?? false,
+        ingredient: {
+          id: item.ingredient_id,
+          slug: ing?.slug ?? `ing-${item.ingredient_id}`,
+          name: ing?.name ?? 'Custom Ingredient',
+        },
+      };
+    });
+
+    const newCocktail: Cocktail = {
+      id: Date.now(),
+      name: input.name,
+      slug: input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      description: input.description || null,
+      instructions: input.instructions,
+      garnish: input.garnish || null,
+      source: input.source || 'House Original',
+      public_id: `pub-${Date.now()}`,
+      abv: input.abv ?? 22,
+      volume_ml: 120,
+      alcohol_units: 1.5,
+      calories: 170,
+      in_bar_shelf: mappedIngredients.every((i) => i.optional || i.in_bar_shelf),
+      is_favorited: false,
+      author: input.author || user?.name || 'House Bartender',
+      origin_bar: input.origin_bar || activeBar.name,
+      pour_cost: 3.35,
+      glass: { id: 1, name: input.glass_name || 'Coupe' },
+      method: { id: 1, name: input.method_name || 'Shaken', dilution_percentage: 24 },
+      images: [
+        {
+          id: Date.now(),
+          url:
+            input.image_url ||
+            'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=900&q=80',
+        },
+      ],
+      tags: (input.tags ?? ['House Original']).map((name, i) => ({ id: i + 100, name })),
+      rating: { user: 5, average: 5.0, total_votes: 1 },
+      ingredients: mappedIngredients,
+    };
+
+    setCocktails((prev) => [newCocktail, ...prev]);
+    return newCocktail;
+  };
+
+  const updateCocktail = async (id: number, input: CreateCocktailInput): Promise<Cocktail> => {
+    if (mode === 'live') {
+      const updated = await client.updateCocktail(id, input);
+      setCocktails((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      return updated;
+    }
+
+    const mappedIngredients = input.ingredients.map((item, idx) => {
+      const ing = ingredients.find((i) => i.id === item.ingredient_id);
+      return {
+        sort: idx + 1,
+        amount: item.amount,
+        units: item.units,
+        optional: Boolean(item.optional),
+        note: item.note || null,
+        in_bar_shelf: ing?.in_bar_shelf ?? false,
+        ingredient: {
+          id: item.ingredient_id,
+          slug: ing?.slug ?? `ing-${item.ingredient_id}`,
+          name: ing?.name ?? 'Custom Ingredient',
+        },
+      };
+    });
+
+    let updatedRecord: Cocktail | null = null;
+    setCocktails((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        updatedRecord = {
+          ...c,
+          name: input.name,
+          description: input.description || null,
+          instructions: input.instructions,
+          garnish: input.garnish || null,
+          source: input.source || c.source,
+          author: input.author || c.author,
+          origin_bar: input.origin_bar || c.origin_bar,
+          abv: input.abv ?? c.abv,
+          glass: input.glass_name ? { id: c.glass?.id ?? 1, name: input.glass_name } : c.glass,
+          method: input.method_name
+            ? { id: c.method?.id ?? 1, name: input.method_name, dilution_percentage: 22 }
+            : c.method,
+          tags: input.tags ? input.tags.map((name, i) => ({ id: i + 200, name })) : c.tags,
+          images: input.image_url ? [{ id: Date.now(), url: input.image_url }] : c.images,
+          ingredients: mappedIngredients,
+        };
+        return updatedRecord;
+      })
+    );
+
+    if (!updatedRecord) throw new Error('Cocktail not found');
+    return updatedRecord;
+  };
+
+  const deleteCocktail = async (id: number): Promise<void> => {
+    if (mode === 'live') {
+      await client.deleteCocktail(id);
+    }
+    setCocktails((prev) => prev.filter((c) => c.id !== id));
+    setCollections((prev) =>
+      prev.map((col) => ({ ...col, cocktails: col.cocktails.filter((cid) => cid !== id) }))
+    );
+  };
+
+  const importRecipeFromUrl = async (url: string): Promise<Cocktail> => {
+    if (mode === 'live') {
+      const scraped = await client.scrapeRecipeUrl(url);
+      await client.importCocktailSchema(scraped.schema);
+      await loadLiveBarData(activeBar.id, client);
+      return cocktails[0];
+    }
+
+    await new Promise((r) => setTimeout(r, 650));
+    const slugFromUrl = url
+      .replace(/^https?:\/\//, '')
+      .split('/')
+      .filter(Boolean)
+      .pop()
+      ?.replace(/[-_]+/g, ' ')
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
+    return createCocktail({
+      name: slugFromUrl && slugFromUrl.length > 3 ? slugFromUrl : 'Imported Speakeasy Sour',
+      description: `Scraped and normalized from ${url} via Bar Assistant schema importer.`,
+      instructions:
+        '1. Combine spirits, citrus, and sweetener in a shaker tin with ice.\n2. Shake vigorously for 12 seconds until chilled.\n3. Double-strain into a chilled coupe and express citrus oil.',
+      garnish: 'Expressed citrus twist',
+      source: url,
+      glass_name: 'Coupe',
+      method_name: 'Shaken',
+      abv: 21.8,
+      tags: ['Imported', 'Citrus', 'Modern Classic'],
+      ingredients: [
+        { ingredient_id: 1, amount: 60, units: 'ml' },
+        { ingredient_id: 20, amount: 22.5, units: 'ml' },
+        { ingredient_id: 22, amount: 15, units: 'ml' },
+      ],
+    });
+  };
+
+  const importRecipeFromText = async (text: string): Promise<Cocktail> => {
+    if (mode === 'live') {
+      await client.generateRecipeFromText(text);
+      await loadLiveBarData(activeBar.id, client);
+      return cocktails[0];
+    }
+
+    await new Promise((r) => setTimeout(r, 700));
+    const firstLine = text
+      .split('\n')
+      .map((l) => l.trim())
+      .find(Boolean);
+    const title =
+      firstLine && firstLine.length < 48 ? firstLine.replace(/^#+\s*/, '') : 'AI Crafted House Riff';
+
+    return createCocktail({
+      name: title,
+      description: 'Parsed from freeform tasting text via Bar Assistant AI Recipe Generator.',
+      instructions: text.trim(),
+      garnish: 'Dehydrated citrus wheel',
+      source: 'AI Recipe Parser',
+      glass_name: 'Double Rocks',
+      method_name: 'Stirred',
+      abv: 24.5,
+      tags: ['AI Generated', 'House Original'],
+      ingredients: [
+        { ingredient_id: 2, amount: 60, units: 'ml' },
+        { ingredient_id: 12, amount: 22.5, units: 'ml' },
+        { ingredient_id: 24, amount: 2, units: 'dash' },
+      ],
+    });
+  };
+
+  const createCollection = async (name: string, description: string, isShared: boolean) => {
+    if (mode === 'live') {
+      const created = await client.createCollection({
+        name,
+        description,
+        is_bar_shared: isShared,
+        cocktails: [],
+      });
+      setCollections((prev) => [...prev, created]);
+      return;
+    }
+    setCollections((prev) => [
+      ...prev,
+      { id: Date.now(), name, description: description || null, is_bar_shared: isShared, cocktails: [] },
+    ]);
+  };
+
+  const toggleCocktailInCollection = async (collectionId: number, cocktailId: number) => {
+    const target = collections.find((c) => c.id === collectionId);
+    if (!target) return;
+    const exists = target.cocktails.includes(cocktailId);
+    const nextIds = exists
+      ? target.cocktails.filter((id) => id !== cocktailId)
+      : [...target.cocktails, cocktailId];
+
+    setCollections((prev) =>
+      prev.map((c) => (c.id === collectionId ? { ...c, cocktails: nextIds } : c))
+    );
+
+    if (mode === 'live') {
+      await client.syncCollectionCocktails(collectionId, nextIds);
+    }
+  };
+
+  const deleteCollection = async (collectionId: number) => {
+    if (mode === 'live') {
+      await client.deleteCollection(collectionId);
+    }
+    setCollections((prev) => prev.filter((c) => c.id !== collectionId));
+  };
+
+  const addCocktailToMenuCategory = (categoryName: string, cocktailId: number, price = 16) => {
+    const cocktail = cocktails.find((c) => c.id === cocktailId);
+    if (!cocktail) return;
+    setMenu((prev) => ({
+      ...prev,
+      updated_at: new Date().toISOString(),
+      categories: prev.categories.map((cat) => {
+        if (cat.name !== categoryName) return cat;
+        if (cat.items.some((i) => i.slug === cocktail.slug)) return cat;
+        return {
+          ...cat,
+          items: [
+            ...cat.items,
+            {
+              type: 'cocktail',
+              sort: cat.items.length + 1,
+              name: cocktail.name,
+              slug: cocktail.slug,
+              public_id: cocktail.public_id,
+              description:
+                cocktail.ingredients?.map((i) => i.ingredient.name).join(', ') ||
+                cocktail.description,
+              image: cocktail.images?.[0]?.url ?? null,
+              tags: cocktail.tags?.slice(0, 3).map((t) => t.name) ?? [],
+              abv: cocktail.abv,
+              glass: cocktail.glass?.name ?? null,
+              price: { price, formatted_price: `$${price}`, currency: 'USD' },
+            },
+          ],
+        };
+      }),
+    }));
+  };
+
+  const removeCocktailFromMenuCategory = (categoryName: string, cocktailName: string) => {
+    setMenu((prev) => ({
+      ...prev,
+      updated_at: new Date().toISOString(),
+      categories: prev.categories.map((cat) =>
+        cat.name !== categoryName
+          ? cat
+          : { ...cat, items: cat.items.filter((i) => i.name !== cocktailName) }
+      ),
+    }));
+  };
+
+  const addMenuCategory = (name: string, subtitle?: string) => {
+    setMenu((prev) => ({
+      ...prev,
+      updated_at: new Date().toISOString(),
+      categories: [
+        ...prev.categories,
+        { id: Date.now(), name, subtitle, sort: prev.categories.length + 1, items: [] },
+      ],
+    }));
+  };
+
+  const addCustomBottle = async (
+    name: string,
+    category: string,
+    strength: number,
+    origin?: string
+  ) => {
+    if (mode === 'live') {
+      const created = await client.createIngredient({ name, strength, origin });
+      setIngredients((prev) => [created, ...prev]);
+      return;
+    }
+    setIngredients((prev) => [
+      {
+        id: Date.now(),
+        slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        name,
+        strength,
+        origin: origin || 'Private Reserve',
+        category,
+        description: 'Added to your bar cellar.',
+        color: '#e2b86b',
+        cocktails_count: 0,
+        in_bar_shelf: true,
+        in_shopping_list: false,
+      },
+      ...prev,
+    ]);
+  };
+
   return (
     <BarContext.Provider
       value={{
@@ -445,6 +783,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         stats,
         cocktails: computedCocktails,
         ingredients,
+        collections,
         recommendedIngredients: dynamicRecommendations,
         menu,
         unit,
@@ -462,6 +801,18 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         scanShelfPhoto,
         createBar,
         joinBarByCode,
+        createCocktail,
+        updateCocktail,
+        deleteCocktail,
+        importRecipeFromUrl,
+        importRecipeFromText,
+        createCollection,
+        toggleCocktailInCollection,
+        deleteCollection,
+        addCocktailToMenuCategory,
+        removeCocktailFromMenuCategory,
+        addMenuCategory,
+        addCustomBottle,
       }}
     >
       {children}

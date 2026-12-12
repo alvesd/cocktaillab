@@ -1,14 +1,39 @@
 import { useMemo, useState } from 'react';
-import { Check, CheckCircle2, Copy, Search, ShoppingBag, Wine } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Plus, Search, ShoppingBag, Wine } from 'lucide-react';
 import { useBar } from '../context/BarContext';
 
 type ShelfFilter = 'all' | 'in_shelf' | 'shopping_list';
 
 export function ShelfView() {
-  const { ingredients, toggleIngredientInShelf, toggleIngredientInShoppingList, activeBar } = useBar();
+  const {
+    ingredients,
+    toggleIngredientInShelf,
+    toggleIngredientInShoppingList,
+    addCustomBottle,
+    activeBar,
+  } = useBar();
   const [tab, setTab] = useState<ShelfFilter>('all');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
+  const [showAddBottle, setShowAddBottle] = useState(false);
+  const [bottleName, setBottleName] = useState('');
+  const [bottleCat, setBottleCat] = useState('Whiskey');
+  const [bottleAbv, setBottleAbv] = useState('45');
+  const [bottleOrigin, setBottleOrigin] = useState('');
+
+  const handleAddBottle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bottleName.trim()) return;
+    await addCustomBottle(
+      bottleName.trim(),
+      bottleCat,
+      Number(bottleAbv) || 40,
+      bottleOrigin.trim() || undefined
+    );
+    setBottleName('');
+    setBottleOrigin('');
+    setShowAddBottle(false);
+  };
 
   const inShelfCount = ingredients.filter((i) => i.in_bar_shelf).length;
   const shoppingCount = ingredients.filter((i) => i.in_shopping_list).length;
@@ -70,8 +95,68 @@ export function ShelfView() {
               {copied ? 'Copied List!' : 'Copy Shopping List'}
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setShowAddBottle((v) => !v)}
+            className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Bottle
+          </button>
         </div>
       </div>
+
+      {showAddBottle && (
+        <form
+          onSubmit={handleAddBottle}
+          className="glass-card grid gap-3 rounded-2xl p-4 sm:grid-cols-12"
+        >
+          <input
+            type="text"
+            required
+            value={bottleName}
+            onChange={(e) => setBottleName(e.target.value)}
+            placeholder="Bottle name (e.g., Blanton's Single Barrel)"
+            className="rounded-xl border border-[#e2b86b]/20 bg-[#151519] px-3 py-2 text-xs text-[#f4efe6] focus:border-[#e2b86b] focus:outline-none sm:col-span-4"
+          />
+          <select
+            value={bottleCat}
+            onChange={(e) => setBottleCat(e.target.value)}
+            aria-label="Bottle category"
+            className="rounded-xl border border-[#e2b86b]/20 bg-[#151519] px-3 py-2 text-xs text-[#f4efe6] focus:border-[#e2b86b] focus:outline-none sm:col-span-2"
+          >
+            {['Whiskey', 'Gin', 'Agave', 'Rum', 'Amaro & Aperitivo', 'Liqueur', 'Bitters', 'Syrups'].map(
+              (c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              )
+            )}
+          </select>
+          <input
+            type="number"
+            min="0"
+            max="95"
+            step="0.5"
+            value={bottleAbv}
+            onChange={(e) => setBottleAbv(e.target.value)}
+            placeholder="ABV %"
+            aria-label="Bottle ABV"
+            className="rounded-xl border border-[#e2b86b]/20 bg-[#151519] px-3 py-2 text-xs text-[#f4efe6] focus:border-[#e2b86b] focus:outline-none sm:col-span-2"
+          />
+          <input
+            type="text"
+            value={bottleOrigin}
+            onChange={(e) => setBottleOrigin(e.target.value)}
+            placeholder="Origin (optional)"
+            className="rounded-xl border border-[#e2b86b]/20 bg-[#151519] px-3 py-2 text-xs text-[#f4efe6] focus:border-[#e2b86b] focus:outline-none sm:col-span-2"
+          />
+          <button type="submit" className="btn-gold rounded-xl px-4 py-2 text-xs sm:col-span-2">
+            Save to Shelf
+          </button>
+        </form>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap gap-2">

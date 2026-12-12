@@ -1,11 +1,36 @@
 import type {
   Bar,
   Cocktail,
+  Collection,
   Ingredient,
   MenuPublic,
   RecommendedIngredient,
   UnitSystem,
 } from '../types/barAssistant';
+
+export const DEMO_COLLECTIONS: Collection[] = [
+  {
+    id: 1,
+    name: 'Prohibition Legends',
+    description: 'Pre-1933 speakeasy icons and timeless stirred classics.',
+    is_bar_shared: true,
+    cocktails: [2, 5, 12],
+  },
+  {
+    id: 2,
+    name: 'Smoky & Late-Night',
+    description: 'Peated Scotch, Oaxacan mezcal, and cherrywood-smoked pours.',
+    is_bar_shared: true,
+    cocktails: [1, 2, 4, 10],
+  },
+  {
+    id: 3,
+    name: 'Dinner Party Crowd-Pleasers',
+    description: 'Balanced, approachable sours and aperitifs easy to batch.',
+    is_bar_shared: false,
+    cocktails: [3, 7, 8, 9],
+  },
+];
 
 export const DEMO_BARS: Bar[] = [
   {

@@ -2,6 +2,8 @@ import type {
   Bar,
   BarTotalStats,
   Cocktail,
+  Collection,
+  CreateCocktailInput,
   Ingredient,
   MenuPublic,
   RecommendedIngredient,
@@ -204,6 +206,118 @@ export class BarAssistantClient {
     return this.request('/generate/shelf-from-photo', {
       method: 'POST',
       body: formData,
+    });
+  }
+
+  async createCocktail(input: CreateCocktailInput): Promise<Cocktail> {
+    return this.request('/cocktails', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: input.name,
+        description: input.description || null,
+        instructions: input.instructions,
+        garnish: input.garnish || null,
+        source: input.source || null,
+        author: input.author || null,
+        origin_bar: input.origin_bar || null,
+        tags: input.tags ?? [],
+        ingredients: input.ingredients.map((item, idx) => ({
+          ingredient_id: item.ingredient_id,
+          amount: item.amount,
+          units: item.units,
+          sort: idx + 1,
+          optional: Boolean(item.optional),
+          note: item.note || null,
+        })),
+      }),
+    });
+  }
+
+  async updateCocktail(id: number, input: CreateCocktailInput): Promise<Cocktail> {
+    return this.request(`/cocktails/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: input.name,
+        description: input.description || null,
+        instructions: input.instructions,
+        garnish: input.garnish || null,
+        source: input.source || null,
+        author: input.author || null,
+        origin_bar: input.origin_bar || null,
+        tags: input.tags ?? [],
+        ingredients: input.ingredients.map((item, idx) => ({
+          ingredient_id: item.ingredient_id,
+          amount: item.amount,
+          units: item.units,
+          sort: idx + 1,
+          optional: Boolean(item.optional),
+          note: item.note || null,
+        })),
+      }),
+    });
+  }
+
+  async deleteCocktail(id: number): Promise<void> {
+    await this.request(`/cocktails/${id}`, { method: 'DELETE' });
+  }
+
+  async scrapeRecipeUrl(url: string): Promise<{ schema: Record<string, unknown> }> {
+    return this.request('/import/scrape', {
+      method: 'POST',
+      body: JSON.stringify({ source: url }),
+    });
+  }
+
+  async importCocktailSchema(schema: Record<string, unknown>): Promise<void> {
+    await this.request('/import/cocktail', {
+      method: 'POST',
+      body: JSON.stringify({ source: schema, duplicate_actions: 'none' }),
+    });
+  }
+
+  async generateRecipeFromText(text: string): Promise<Record<string, unknown>> {
+    return this.request('/generate/cocktail-recipe-from-text', {
+      method: 'POST',
+      body: JSON.stringify({ recipe: text }),
+    });
+  }
+
+  async getCollections(): Promise<Collection[]> {
+    return this.request('/collections?include=cocktails');
+  }
+
+  async createCollection(payload: {
+    name: string;
+    description?: string;
+    is_bar_shared?: boolean;
+    cocktails?: number[];
+  }): Promise<Collection> {
+    return this.request('/collections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async syncCollectionCocktails(collectionId: number, cocktailIds: number[]): Promise<void> {
+    await this.request(`/collections/${collectionId}/cocktails`, {
+      method: 'PUT',
+      body: JSON.stringify({ cocktails: cocktailIds }),
+    });
+  }
+
+  async deleteCollection(collectionId: number): Promise<void> {
+    await this.request(`/collections/${collectionId}`, { method: 'DELETE' });
+  }
+
+  async createIngredient(payload: {
+    name: string;
+    strength?: number;
+    origin?: string;
+    description?: string;
+  }): Promise<Ingredient> {
+    return this.request('/ingredients', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   }
 }

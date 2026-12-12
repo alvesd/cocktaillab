@@ -4,9 +4,12 @@ import { Navbar, type NavTab } from './components/Navbar';
 import { LoungeDashboard } from './views/LoungeDashboard';
 import { CocktailsView } from './views/CocktailsView';
 import { ShelfView } from './views/ShelfView';
+import { CollectionsView } from './views/CollectionsView';
 import { GuestMenuView } from './views/GuestMenuView';
 import { MixologyLabView } from './views/MixologyLabView';
 import { CocktailDetailModal } from './components/CocktailDetailModal';
+import { CocktailEditorModal } from './components/CocktailEditorModal';
+import { ImportRecipeModal } from './components/ImportRecipeModal';
 import { ServerAuthModal } from './components/ServerAuthModal';
 import { BarManagementModal } from './components/BarManagementModal';
 import type { Cocktail } from './types/barAssistant';
@@ -15,6 +18,9 @@ function AppShell() {
   const { cocktails, error } = useBar();
   const [activeTab, setActiveTab] = useState<NavTab>('lounge');
   const [selectedCocktailId, setSelectedCocktailId] = useState<number | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingCocktail, setEditingCocktail] = useState<Cocktail | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [serverModalOpen, setServerModalOpen] = useState(false);
   const [newBarModalOpen, setNewBarModalOpen] = useState(false);
 
@@ -49,9 +55,19 @@ function AppShell() {
           />
         )}
         {activeTab === 'cocktails' && (
-          <CocktailsView onSelectCocktail={(c) => setSelectedCocktailId(c.id)} />
+          <CocktailsView
+            onSelectCocktail={(c) => setSelectedCocktailId(c.id)}
+            onCreateCocktail={() => {
+              setEditingCocktail(null);
+              setEditorOpen(true);
+            }}
+            onImportRecipe={() => setImportOpen(true)}
+          />
         )}
         {activeTab === 'shelf' && <ShelfView />}
+        {activeTab === 'collections' && (
+          <CollectionsView onSelectCocktail={(c) => setSelectedCocktailId(c.id)} />
+        )}
         {activeTab === 'menu' && (
           <GuestMenuView onSelectCocktail={(c) => setSelectedCocktailId(c.id)} />
         )}
@@ -61,6 +77,26 @@ function AppShell() {
       <CocktailDetailModal
         cocktail={selectedCocktail}
         onClose={() => setSelectedCocktailId(null)}
+        onEdit={(c) => {
+          setEditingCocktail(c);
+          setEditorOpen(true);
+        }}
+      />
+
+      <CocktailEditorModal
+        open={editorOpen}
+        editingCocktail={editingCocktail}
+        onClose={() => {
+          setEditorOpen(false);
+          setEditingCocktail(null);
+        }}
+        onSaved={(saved) => setSelectedCocktailId(saved.id)}
+      />
+
+      <ImportRecipeModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={(imported) => setSelectedCocktailId(imported.id)}
       />
 
       <ServerAuthModal

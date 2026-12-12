@@ -3,7 +3,9 @@ import {
   CheckCircle2,
   CircleAlert,
   GlassWater,
+  Globe,
   Heart,
+  Plus,
   Search,
   Star,
 } from 'lucide-react';
@@ -12,11 +14,17 @@ import type { Cocktail } from '../types/barAssistant';
 
 interface CocktailsViewProps {
   onSelectCocktail: (cocktail: Cocktail) => void;
+  onCreateCocktail: () => void;
+  onImportRecipe: () => void;
 }
 
 const FILTER_TAGS = ['All', 'Spirit-Forward', 'Smoky', 'Citrus', 'Bitter', 'Herbal', 'Low ABV', 'Modern Classic'];
 
-export function CocktailsView({ onSelectCocktail }: CocktailsViewProps) {
+export function CocktailsView({
+  onSelectCocktail,
+  onCreateCocktail,
+  onImportRecipe,
+}: CocktailsViewProps) {
   const { cocktails, toggleFavorite } = useBar();
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState('All');
@@ -94,6 +102,24 @@ export function CocktailsView({ onSelectCocktail }: CocktailsViewProps) {
           >
             <Heart className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-[#e2b86b] text-[#e2b86b]' : ''}`} />
             Favorites
+          </button>
+
+          <button
+            type="button"
+            onClick={onImportRecipe}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#e2b86b]/35 bg-[#e2b86b]/12 px-3 py-2 text-xs font-medium text-[#f3d79e] transition hover:bg-[#e2b86b]/20"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            Import URL / AI
+          </button>
+
+          <button
+            type="button"
+            onClick={onCreateCocktail}
+            className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Cocktail
           </button>
         </div>
       </div>

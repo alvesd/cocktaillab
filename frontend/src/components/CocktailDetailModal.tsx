@@ -5,9 +5,11 @@ import {
   Flame,
   GlassWater,
   Heart,
+  Pencil,
   ShoppingBag,
   Sparkles,
   Star,
+  Trash2,
 } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
 import { useBar } from '../context/BarContext';
@@ -17,10 +19,20 @@ import type { Cocktail } from '../types/barAssistant';
 interface CocktailDetailModalProps {
   cocktail: Cocktail | null;
   onClose: () => void;
+  onEdit?: (cocktail: Cocktail) => void;
 }
 
-export function CocktailDetailModal({ cocktail, onClose }: CocktailDetailModalProps) {
-  const { unit, setUnit, toggleFavorite, toggleIngredientInShelf, toggleIngredientInShoppingList, rateCocktail, ingredients } = useBar();
+export function CocktailDetailModal({ cocktail, onClose, onEdit }: CocktailDetailModalProps) {
+  const {
+    unit,
+    setUnit,
+    toggleFavorite,
+    toggleIngredientInShelf,
+    toggleIngredientInShoppingList,
+    rateCocktail,
+    deleteCocktail,
+    ingredients,
+  } = useBar();
   const [scale, setScale] = useState<number>(1);
   const [noteDraft, setNoteDraft] = useState<string>('');
   const [savedNotes, setSavedNotes] = useState<Record<number, string[]>>({
@@ -177,6 +189,33 @@ export function CocktailDetailModal({ cocktail, onClose }: CocktailDetailModalPr
                   );
                 })}
               </div>
+
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onEdit(cocktail);
+                  }}
+                  aria-label="Edit cocktail"
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2 py-1.5 text-[11px] font-medium text-[#d8d0c5] hover:border-[#e2b86b]/50 hover:text-white"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Edit
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await deleteCocktail(cocktail.id);
+                  onClose();
+                }}
+                aria-label="Delete cocktail"
+                className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-[#9b9186] hover:border-rose-400/40 hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
