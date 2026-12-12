@@ -42,6 +42,11 @@ services:
       - SESSION_DRIVER=redis
       - ALLOW_REGISTRATION=true
       - MAIL_REQUIRE_CONFIRMATION=false
+      - GEN_AI_PROVIDER=${GEN_AI_PROVIDER:-gemini}
+      - GEN_AI_MODEL=${GEN_AI_MODEL:-gemini-2.5-flash}
+      - GEN_AI_IMAGE_PROVIDER=${GEN_AI_IMAGE_PROVIDER:-gemini}
+      - GEN_AI_CLASSIFICATION_PROVIDER=${GEN_AI_CLASSIFICATION_PROVIDER:-gemini}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
     volumes:
       - cocktaillab_data:/var/www/cocktails/storage/bar-assistant
     networks:
