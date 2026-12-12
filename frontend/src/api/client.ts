@@ -1,0 +1,209 @@
+import type {
+  Bar,
+  BarTotalStats,
+  Cocktail,
+  Ingredient,
+  MenuPublic,
+  RecommendedIngredient,
+  ShelfPhotoResult,
+  UserProfile,
+} from '../types/barAssistant';
+
+export interface ApiConfig {
+  baseUrl: string;
+  token: string | null;
+  barId: number | null;
+}
+
+export class BarAssistantError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'BarAssistantError';
+    this.status = status;
+  }
+}
+
+export class BarAssistantClient {
+  private config: ApiConfig;
+
+  constructor(config: ApiConfig) {
+    this.config = config;
+  }
+
+  updateConfig(partial: Partial<ApiConfig>) {
+    this.config = { ...this.config, ...partial };
+  }
+
+  private async request<T>(
+    path: string,
+    options: RequestInit & { includeBarHeader?: boolean } = {}
+  ): Promise<T> {
+    const { includeBarHeader = true, headers: extraHeaders, ...rest } = options;
+    const base = this.config.baseUrl.replace(/\/+$/, '');
+    const url = `${base}${path.startsWith('/') ? path : `/${path}`}`;
+
+    const headers = new Headers(extraHeaders);
+    headers.set('Accept', 'application/json');
+    if (!(rest.body instanceof FormData) && rest.body !== undefined) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (this.config.token) {
+      headers.set('Authorization', `Bearer ${this.config.token}`);
+    }
+    if (includeBarHeader && this.config.barId !== null) {
+      headers.set('Bar-Assistant-Bar-Id', String(this.config.barId));
+    }
+
+    const response = await fetch(url, { ...rest, headers });
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    const payload = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      const msg =
+        payload?.message ||
+        payload?.error ||
+        `Bar Assistant API error (${response.status})`;
+      throw new BarAssistantError(msg, response.status);
+    }
+
+    return (payload?.data !== undefined ? payload.data : payload) as T;
+  }
+
+  async getServerVersion(): Promise<{ version: string }> {
+    return this.request('/server/version', { includeBarHeader: false });
+  }
+
+  async login(email: string, password: string): Promise<{ token: string }> {
+    return this.request('/auth/login', {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify({
+        email,
+        password,
+        token_name: 'CocktailLab Web UI',
+      }),
+    });
+  }
+
+  async logout(): Promise<void> {
+    await this.request('/auth/logout', { method: 'POST', includeBarHeader: false });
+  }
+
+  async getProfile(): Promise<UserProfile> {
+    return this.request('/profile', { includeBarHeader: false });
+  }
+
+  async getBars(): Promise<Bar[]> {
+    return this.request('/bars', { includeBarHeader: false });
+  }
+
+  async createBar(payload: { name: string; subtitle?: string; description?: string }): Promise<Bar> {
+    return this.request('/bars', {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async joinBar(inviteCode: string): Promise<Bar> {
+    return this.request('/bars/join', {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify({ invite_code: inviteCode }),
+    });
+  }
+
+  async getBarStats(barId: number): Promise<BarTotalStats> {
+    return this.request(`/bars/${barId}/stats/totals`, { includeBarHeader: false });
+  }
+
+  async getCocktails(params?: {
+    perPage?: number;
+    barShelfOnly?: boolean;
+    search?: string;
+  }): Promise<Cocktail[]> {
+    const query = new URLSearchParams();
+    query.set('per_page', String(params?.perPage ?? 60));
+    query.set('include', 'images,tags,glass,method,ingredients.ingredient,ratings');
+    if (params?.barShelfOnly) {
+      query.set('filter[bar_shelf]', 'true');
+    }
+    if (params?.search) {
+      query.set('filter[name]', params.search);
+    }
+    return this.request(`/cocktails?${query.toString()}`);
+  }
+
+  async getCocktail(idOrSlug: number | string): Promise<Cocktail> {
+    return this.request(`/cocktails/${idOrSlug}`);
+  }
+
+  async toggleFavorite(cocktailId: number): Promise<{ id: number; is_favorited: boolean }> {
+    return this.request(`/cocktails/${cocktailId}/toggle-favorite`, { method: 'POST' });
+  }
+
+  async rateCocktail(cocktailId: number, rating: number): Promise<void> {
+    await this.request(`/cocktails/${cocktailId}/ratings`, {
+      method: 'POST',
+      body: JSON.stringify({ rating }),
+    });
+  }
+
+  async getIngredients(perPage = 100): Promise<Ingredient[]> {
+    return this.request(`/ingredients?per_page=${perPage}&include=images,tasteDescriptors`);
+  }
+
+  async batchAddToBarShelf(barId: number, ingredientIds: number[]): Promise<void> {
+    await this.request(`/bars/${barId}/inventory/ingredients/batch-store`, {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify({ ingredients: ingredientIds }),
+    });
+  }
+
+  async batchRemoveFromBarShelf(barId: number, ingredientIds: number[]): Promise<void> {
+    await this.request(`/bars/${barId}/inventory/ingredients/batch-delete`, {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify({ ingredients: ingredientIds }),
+    });
+  }
+
+  async getRecommendedBarIngredients(barId: number): Promise<RecommendedIngredient[]> {
+    return this.request(`/bars/${barId}/inventory/ingredients/recommend`, {
+      includeBarHeader: false,
+    });
+  }
+
+  async batchAddShoppingList(memberId: number, ingredientIds: number[]): Promise<void> {
+    await this.request(`/members/${memberId}/shopping-list/batch-store`, {
+      method: 'POST',
+      body: JSON.stringify({ ingredients: ingredientIds }),
+    });
+  }
+
+  async batchRemoveShoppingList(memberId: number, ingredientIds: number[]): Promise<void> {
+    await this.request(`/members/${memberId}/shopping-list/batch-delete`, {
+      method: 'POST',
+      body: JSON.stringify({ ingredients: ingredientIds }),
+    });
+  }
+
+  async getPublicMenu(barIdOrSlug: number | string): Promise<MenuPublic> {
+    return this.request(`/public/bars/${barIdOrSlug}/menu`, { includeBarHeader: false });
+  }
+
+  async scanShelfFromPhoto(file: File): Promise<ShelfPhotoResult> {
+    const formData = new FormData();
+    formData.append('image', file);
+    return this.request('/generate/shelf-from-photo', {
+      method: 'POST',
+      body: formData,
+    });
+  }
+}

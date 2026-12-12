@@ -1,0 +1,184 @@
+import { useMemo, useState } from 'react';
+import { Check, CheckCircle2, Copy, Search, ShoppingBag, Wine } from 'lucide-react';
+import { useBar } from '../context/BarContext';
+
+type ShelfFilter = 'all' | 'in_shelf' | 'shopping_list';
+
+export function ShelfView() {
+  const { ingredients, toggleIngredientInShelf, toggleIngredientInShoppingList, activeBar } = useBar();
+  const [tab, setTab] = useState<ShelfFilter>('all');
+  const [search, setSearch] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const inShelfCount = ingredients.filter((i) => i.in_bar_shelf).length;
+  const shoppingCount = ingredients.filter((i) => i.in_shopping_list).length;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return ingredients.filter((i) => {
+      if (tab === 'in_shelf' && !i.in_bar_shelf) return false;
+      if (tab === 'shopping_list' && !i.in_shopping_list) return false;
+      if (q) {
+        const hit =
+          i.name.toLowerCase().includes(q) ||
+          (i.category ?? '').toLowerCase().includes(q) ||
+          (i.origin ?? '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [ingredients, tab, search]);
+
+  const handleCopyShoppingList = async () => {
+    const items = ingredients.filter((i) => i.in_shopping_list).map((i) => `• ${i.name}`);
+    if (items.length === 0) return;
+    await navigator.clipboard.writeText(`${activeBar.name} — Shopping List\n${items.join('\n')}`);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <h1 className="font-display text-4xl font-semibold text-[#f4efe6]">My Shelf &amp; Cellar</h1>
+          <p className="mt-1 text-sm text-[#b5aba0]">
+            Toggle bottles in {activeBar.name} to recalculate makeable cocktails in real time.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 sm:w-64 sm:flex-none">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#9b9186]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search bottles, origins, spirits..."
+              aria-label="Search ingredients"
+              className="w-full rounded-xl border border-[#e2b86b]/20 bg-[#151519] py-2 pr-3 pl-9 text-xs text-[#f4efe6] placeholder-[#8b8177] focus:border-[#e2b86b] focus:outline-none"
+            />
+          </div>
+
+          {shoppingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleCopyShoppingList()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#e2b86b]/35 bg-[#e2b86b]/12 px-3.5 py-2 text-xs font-medium text-[#f3d79e] hover:bg-[#e2b86b]/20"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied List!' : 'Copy Shopping List'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setTab('all')}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+            tab === 'all'
+              ? 'border-[#e2b86b] bg-[#e2b86b] text-[#12100c]'
+              : 'border-[#e2b86b]/20 bg-[#151519] text-[#b5aba0] hover:text-white'
+          }`}
+        >
+          <Wine className="h-3.5 w-3.5" />
+          All Ingredients ({ingredients.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('in_shelf')}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+            tab === 'in_shelf'
+              ? 'border-[#e2b86b] bg-[#e2b86b] text-[#12100c]'
+              : 'border-[#e2b86b]/20 bg-[#151519] text-[#b5aba0] hover:text-white'
+          }`}
+        >
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          On Shelf ({inShelfCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('shopping_list')}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+            tab === 'shopping_list'
+              ? 'border-[#e2b86b] bg-[#e2b86b] text-[#12100c]'
+              : 'border-[#e2b86b]/20 bg-[#151519] text-[#b5aba0] hover:text-white'
+          }`}
+        >
+          <ShoppingBag className="h-3.5 w-3.5" />
+          Shopping List ({shoppingCount})
+        </button>
+      </div>
+
+      {/* Ingredient Cards */}
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        {filtered.map((ing) => (
+          <div
+            key={ing.id}
+            className="glass-card flex flex-col justify-between rounded-2xl p-4"
+          >
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+                    style={{ backgroundColor: ing.color || '#e2b86b' }}
+                    aria-hidden="true"
+                  />
+                  <h2 className="font-display text-xl font-semibold text-[#f4efe6]">{ing.name}</h2>
+                </div>
+                <span className="shrink-0 rounded-full border border-white/10 bg-[#141418] px-2 py-0.5 text-[10px] font-semibold text-[#b5aba0]">
+                  {ing.strength}% ABV
+                </span>
+              </div>
+
+              <div className="mt-1 flex items-center gap-2 text-[11px] text-[#9b9186]">
+                {ing.category && <span>{ing.category}</span>}
+                {ing.category && ing.origin && <span>·</span>}
+                {ing.origin && <span>{ing.origin}</span>}
+              </div>
+
+              {ing.description && (
+                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#b5aba0]">
+                  {ing.description}
+                </p>
+              )}
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#e2b86b]/12 pt-3">
+              <button
+                type="button"
+                onClick={() => void toggleIngredientInShelf(ing.id)}
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-1.5 text-xs font-semibold transition ${
+                  ing.in_bar_shelf
+                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                    : 'border-[#e2b86b]/25 bg-[#151519] text-[#d8d0c5] hover:border-[#e2b86b]/60'
+                }`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {ing.in_bar_shelf ? 'In Shelf' : 'Add to Shelf'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void toggleIngredientInShoppingList(ing.id)}
+                aria-label={ing.in_shopping_list ? 'Remove from shopping list' : 'Add to shopping list'}
+                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                  ing.in_shopping_list
+                    ? 'border-[#e2b86b]/55 bg-[#e2b86b]/18 text-[#f3d79e]'
+                    : 'border-white/12 bg-[#151519] text-[#9b9186] hover:text-[#f4efe6]'
+                }`}
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                {ing.in_shopping_list ? 'Listed' : 'Shop'}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
