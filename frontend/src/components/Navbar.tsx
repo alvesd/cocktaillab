@@ -126,7 +126,7 @@ export function Navbar({
                       className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-[#e2b86b] transition hover:bg-[#e2b86b]/10"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      Create or Join Bar
+                      Edit / Create / Join Bar
                     </button>
                   </div>
                 </div>

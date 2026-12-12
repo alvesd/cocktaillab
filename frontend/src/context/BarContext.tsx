@@ -48,6 +48,7 @@ interface BarContextValue {
   refreshData: () => Promise<void>;
   scanShelfPhoto: (file: File) => Promise<{ matchedNames: string[] }>;
   createBar: (name: string, subtitle?: string) => Promise<void>;
+  updateBar: (id: number, payload: { name: string; subtitle?: string; description?: string }) => Promise<void>;
   joinBarByCode: (inviteCode: string) => Promise<void>;
   createCocktail: (input: CreateCocktailInput) => Promise<Cocktail>;
   updateCocktail: (id: number, input: CreateCocktailInput) => Promise<Cocktail>;
@@ -428,6 +429,33 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     setActiveBarIdState(newBar.id);
   };
 
+  const updateBar = async (
+    id: number,
+    payload: { name: string; subtitle?: string; description?: string }
+  ) => {
+    if (mode === 'live') {
+      const updated = await client.updateBar(id, {
+        name: payload.name,
+        subtitle: payload.subtitle ?? null,
+        description: payload.description ?? null,
+      });
+      setBars((prev) => prev.map((b) => (b.id === id ? updated : b)));
+      return;
+    }
+    setBars((prev) =>
+      prev.map((b) =>
+        b.id === id
+          ? {
+              ...b,
+              name: payload.name,
+              subtitle: payload.subtitle ?? b.subtitle,
+              description: payload.description ?? b.description,
+            }
+          : b
+      )
+    );
+  };
+
   const joinBarByCode = async (inviteCode: string) => {
     if (mode === 'live') {
       const joined = await client.joinBar(inviteCode);
@@ -800,6 +828,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         refreshData,
         scanShelfPhoto,
         createBar,
+        updateBar,
         joinBarByCode,
         createCocktail,
         updateCocktail,
