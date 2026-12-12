@@ -44,6 +44,8 @@ services:
       context: ./frontend
     container_name: cocktaillab_frontend
     restart: unless-stopped
+    environment:
+      - API_UPSTREAM=http://webserver:80
     ports:
       - 3000:80
     depends_on:
