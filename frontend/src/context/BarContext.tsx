@@ -408,10 +408,16 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
 
   const createBar = async (name: string, subtitle?: string) => {
     if (mode === 'live') {
-      const created = await client.createBar({ name, subtitle });
-      setBars((prev) => [...prev, created]);
-      setActiveBarIdState(created.id);
-      await loadLiveBarData(created.id, client);
+      await client.createBar({ name, subtitle, is_public: true });
+      const barList = await client.getBars();
+      if (barList.length > 0) {
+        setBars(barList);
+        const newest =
+          barList.find((b) => b.name.toLowerCase() === name.toLowerCase()) ??
+          barList.reduce((max, b) => (b.id > max.id ? b : max), barList[0]);
+        setActiveBarIdState(newest.id);
+        await loadLiveBarData(newest.id, client);
+      }
       return;
     }
     const newBar: Bar = {
@@ -434,12 +440,17 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     payload: { name: string; subtitle?: string; description?: string }
   ) => {
     if (mode === 'live') {
-      const updated = await client.updateBar(id, {
+      const existing = bars.find((b) => b.id === id);
+      await client.updateBar(id, {
         name: payload.name,
         subtitle: payload.subtitle ?? null,
         description: payload.description ?? null,
+        is_public: existing?.is_public ?? true,
       });
-      setBars((prev) => prev.map((b) => (b.id === id ? updated : b)));
+      const barList = await client.getBars();
+      if (barList.length > 0) {
+        setBars(barList);
+      }
       return;
     }
     setBars((prev) =>
@@ -458,10 +469,14 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
 
   const joinBarByCode = async (inviteCode: string) => {
     if (mode === 'live') {
-      const joined = await client.joinBar(inviteCode);
-      setBars((prev) => (prev.some((b) => b.id === joined.id) ? prev : [...prev, joined]));
-      setActiveBarIdState(joined.id);
-      await loadLiveBarData(joined.id, client);
+      await client.joinBar(inviteCode);
+      const barList = await client.getBars();
+      if (barList.length > 0) {
+        setBars(barList);
+        const newest = barList.reduce((max, b) => (b.id > max.id ? b : max), barList[0]);
+        setActiveBarIdState(newest.id);
+        await loadLiveBarData(newest.id, client);
+      }
       return;
     }
     const demoJoined: Bar = {
