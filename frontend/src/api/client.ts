@@ -104,8 +104,13 @@ export class BarAssistantClient {
     return this.request('/bars', { includeBarHeader: false });
   }
 
-  async createBar(payload: { name: string; subtitle?: string; description?: string }): Promise<Bar> {
-    return this.request('/bars', {
+  async createBar(payload: {
+    name: string;
+    subtitle?: string;
+    description?: string;
+    is_public?: boolean;
+  }): Promise<void> {
+    await this.request('/bars', {
       method: 'POST',
       includeBarHeader: false,
       body: JSON.stringify(payload),
@@ -114,17 +119,22 @@ export class BarAssistantClient {
 
   async updateBar(
     id: number,
-    payload: { name: string; subtitle?: string | null; description?: string | null }
-  ): Promise<Bar> {
-    return this.request(`/bars/${id}`, {
+    payload: {
+      name: string;
+      subtitle?: string | null;
+      description?: string | null;
+      is_public?: boolean;
+    }
+  ): Promise<void> {
+    await this.request(`/bars/${id}`, {
       method: 'PUT',
       includeBarHeader: false,
       body: JSON.stringify(payload),
     });
   }
 
-  async joinBar(inviteCode: string): Promise<Bar> {
-    return this.request('/bars/join', {
+  async joinBar(inviteCode: string): Promise<void> {
+    await this.request('/bars/join', {
       method: 'POST',
       includeBarHeader: false,
       body: JSON.stringify({ invite_code: inviteCode }),
