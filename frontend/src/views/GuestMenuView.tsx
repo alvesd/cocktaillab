@@ -22,7 +22,7 @@ export function GuestMenuView({ onSelectCocktail }: GuestMenuViewProps) {
   const [newSectionSub, setNewSectionSub] = useState('');
   const [priceDraft, setPriceDraft] = useState('16');
 
-  const shareUrl = `${window.location.origin}/menu/${activeBar.slug}`;
+  const shareUrl = `https://menu.alves.us`;
 
   const handleCopyLink = async () => {
     await navigator.clipboard.writeText(shareUrl);
