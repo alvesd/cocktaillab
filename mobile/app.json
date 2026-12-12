@@ -2,6 +2,7 @@
   "expo": {
     "name": "CocktailLab",
     "slug": "cocktaillab",
+    "owner": "alvesd",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -14,6 +15,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "us.alves.cocktaillab",
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "CocktailLab uses the camera to photograph your liquor shelf and automatically add bottles to your bar inventory.",
         "NSPhotoLibraryUsageDescription": "CocktailLab accesses your photo library so you can select shelf photos to scan into your bar inventory."
       }
@@ -25,7 +27,8 @@
       },
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.READ_MEDIA_IMAGES"
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -42,6 +45,11 @@
         }
       ],
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "03d7903f-e32c-435e-ba5e-eaa37488f95d"
+      }
+    }
   }
 }
