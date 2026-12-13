@@ -180,7 +180,7 @@ export class BarAssistantClient {
   }
 
   async getIngredients(perPage = 100): Promise<Ingredient[]> {
-    return this.request(`/ingredients?per_page=${perPage}&include=images,tasteDescriptors`);
+    return this.request(`/ingredients?per_page=${perPage}&include=images`);
   }
 
   async batchAddToBarShelf(barId: number, ingredientIds: number[]): Promise<void> {
