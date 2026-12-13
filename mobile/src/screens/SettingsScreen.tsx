@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,57 +10,222 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Check, ExternalLink, LogOut, Server, ShieldCheck } from 'lucide-react-native';
-import { useMobileBar } from '../context/MobileBarContext';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Cloud,
+  ExternalLink,
+  LogOut,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  Wifi,
+} from 'lucide-react-native';
+import { CfAccessFields } from '../components/CfAccessFields';
+import { DEFAULT_LAN_URL, useMobileBar } from '../context/MobileBarContext';
+import {
+  CfAccessBlockedError,
+  getCfAccessCredentials,
+} from '../services/cfAccess';
 import { theme } from '../theme';
 import type { UnitSystem } from '../types';
 
-const PRESET_URLS = [
-  { label: 'Home LAN (Recommended)', url: 'http://192.168.5.25:3100/api' },
-  { label: 'bar.alves.us', url: 'https://bar.alves.us/api' },
-];
-
+const DEFAULT_REMOTE_PRESET = 'https://bar.alves.us/api';
 const UNITS: UnitSystem[] = ['oz', 'ml', 'cl'];
 
 export function SettingsScreen() {
   const {
     isAuthenticated,
     apiUrl,
+    lanUrl,
+    remoteUrl,
+    activeTransport,
+    remoteSyncNotice,
     user,
     bars,
     activeBar,
     unit,
     isLoading,
     error,
+    cfConfigured,
+    cfClientId: storedCfClientId,
+    saveCfAccessCredentials,
+    clearCfAccessCredentials,
+    updateConnectionUrls,
+    syncRemoteConfigFromLan,
     setUnit,
     setActiveBarId,
     signIn,
     signOut,
   } = useMobileBar();
 
-  const [serverUrl, setServerUrl] = useState(apiUrl || PRESET_URLS[0].url);
-  const [email, setEmail] = useState('darrincalves@gmail.com');
+  const [lanInput, setLanInput] = useState(lanUrl || DEFAULT_LAN_URL);
+  const [remoteInput, setRemoteInput] = useState(remoteUrl || '');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const [showRemoteSection, setShowRemoteSection] = useState(
+    Boolean(remoteUrl) || cfConfigured
+  );
+  const [editingRemote, setEditingRemote] = useState(false);
+  const [cfClientId, setCfClientId] = useState('');
+  const [cfClientSecret, setCfClientSecret] = useState('');
+  const [syncingLan, setSyncingLan] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
+
+  useEffect(() => {
+    setLanInput(lanUrl || '');
+  }, [lanUrl]);
+
+  useEffect(() => {
+    setRemoteInput(remoteUrl || '');
+    if (remoteUrl) setShowRemoteSection(true);
+  }, [remoteUrl]);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const creds = await getCfAccessCredentials();
+      if (!mounted) return;
+      if (creds) {
+        setCfClientId(creds.clientId);
+        setCfClientSecret(creds.clientSecret);
+        setShowRemoteSection(true);
+      } else if (storedCfClientId) {
+        setCfClientId(storedCfClientId);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [storedCfClientId]);
+
+  const saveLoginCfAccess = async (): Promise<boolean> => {
+    const id = cfClientId.trim();
+    const secret = cfClientSecret.trim();
+    if (!id && !secret) {
+      await clearCfAccessCredentials();
+      return true;
+    }
+    if (!id || !secret) {
+      setShowRemoteSection(true);
+      Alert.alert(
+        'Cloudflare Access',
+        'Enter both the Cloudflare Access client ID and client secret, or leave both blank.'
+      );
+      return false;
+    }
+    await saveCfAccessCredentials(id, secret);
+    return true;
+  };
 
   const handleSignIn = async () => {
     if (!email.trim() || !password) {
       Alert.alert('Missing Credentials', 'Enter your Bar Assistant email and password.');
       return;
     }
+    if (!lanInput.trim() && !remoteInput.trim()) {
+      Alert.alert(
+        'Missing Server URL',
+        'Enter your Local LAN API URL (or Remote HTTPS URL under Remote access).'
+      );
+      return;
+    }
     setSubmitting(true);
     try {
-      await signIn(serverUrl, email.trim(), password);
+      if (!(await saveLoginCfAccess())) return;
+      await signIn(lanInput, remoteInput, email.trim(), password);
       setPassword('');
     } catch (err) {
+      if (err instanceof CfAccessBlockedError) {
+        setShowRemoteSection(true);
+      }
       Alert.alert(
         'Sign-In Failed',
         err instanceof Error
           ? err.message
-          : 'Could not reach the Bar Assistant API. On home Wi-Fi, try http://192.168.5.25:3100/api.'
+          : 'Could not reach the Bar Assistant API on LAN or Remote HTTPS.'
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSaveSignedInConnection = async () => {
+    const id = cfClientId.trim();
+    let secret = cfClientSecret.trim();
+    if (id && !secret && cfConfigured) {
+      secret = (await getCfAccessCredentials())?.clientSecret ?? '';
+    }
+    if ((id && !secret) || (!id && secret)) {
+      Alert.alert(
+        'Cloudflare Access',
+        'Enter both the client ID and client secret, or leave both blank.'
+      );
+      return;
+    }
+
+    try {
+      await updateConnectionUrls(lanInput, remoteInput);
+      if (id && secret) {
+        await saveCfAccessCredentials(id, secret);
+      }
+      setCfClientSecret('');
+      setEditingRemote(false);
+      setStatusIsError(false);
+      setStatusMsg('Connection & remote access settings saved.');
+    } catch (err) {
+      Alert.alert(
+        'Invalid URL',
+        err instanceof Error ? err.message : 'Check your LAN or Remote URL.'
+      );
+    }
+  };
+
+  const handleRemoveSignedInCfAccess = () => {
+    Alert.alert(
+      'Remove service token',
+      'Stop sending the Cloudflare Access service token?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            await clearCfAccessCredentials();
+            setCfClientId('');
+            setCfClientSecret('');
+            setEditingRemote(false);
+            setStatusIsError(false);
+            setStatusMsg('Cloudflare Access token removed.');
+          },
+        },
+      ]
+    );
+  };
+
+  const handleCancelSignedInEdit = async () => {
+    const creds = await getCfAccessCredentials();
+    setLanInput(lanUrl || '');
+    setRemoteInput(remoteUrl || '');
+    setCfClientId(creds?.clientId ?? '');
+    setCfClientSecret('');
+    setEditingRemote(false);
+  };
+
+  const handleManualSyncLan = async () => {
+    setSyncingLan(true);
+    setStatusIsError(false);
+    setStatusMsg(null);
+    try {
+      const res = await syncRemoteConfigFromLan();
+      setStatusIsError(!res.synced);
+      setStatusMsg(res.message);
+    } finally {
+      setSyncingLan(false);
     }
   };
 
@@ -70,63 +235,214 @@ export function SettingsScreen() {
       <Text style={styles.title}>Account & Bar</Text>
 
       {isAuthenticated && user ? (
-        <View style={styles.card}>
-          <View style={styles.statusRow}>
-            <ShieldCheck size={20} color={theme.emerald} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>{user.name}</Text>
-              <Text style={styles.cardSub}>{user.email}</Text>
+        <>
+          <View style={styles.card}>
+            <View style={styles.statusRow}>
+              <ShieldCheck size={20} color={theme.emerald} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{user.name}</Text>
+                <Text style={styles.cardSub}>{user.email}</Text>
+              </View>
+              <View
+                style={[
+                  styles.transportBadge,
+                  activeTransport === 'lan'
+                    ? styles.transportBadgeLan
+                    : styles.transportBadgeRemote,
+                ]}
+              >
+                {activeTransport === 'lan' ? (
+                  <Wifi size={12} color={theme.emerald} />
+                ) : (
+                  <Cloud size={12} color={theme.goldLight} />
+                )}
+                <Text
+                  style={[
+                    styles.transportBadgeText,
+                    activeTransport === 'lan'
+                      ? styles.transportBadgeTextLan
+                      : styles.transportBadgeTextRemote,
+                  ]}
+                >
+                  {activeTransport === 'lan' ? 'Local Wi-Fi' : 'Remote HTTPS'}
+                </Text>
+              </View>
             </View>
-          </View>
-          <View style={styles.urlChip}>
-            <Server size={14} color={theme.gold} />
-            <Text style={styles.urlChipText} numberOfLines={1}>
-              {apiUrl}
-            </Text>
+
+            <View style={styles.urlChip}>
+              <Server size={14} color={theme.gold} />
+              <Text style={styles.urlChipText} numberOfLines={1}>
+                {apiUrl}
+              </Text>
+            </View>
+
+            {remoteSyncNotice ? (
+              <Text style={styles.cfSavedMsg}>{remoteSyncNotice}</Text>
+            ) : null}
+
+            <TouchableOpacity style={styles.signOutBtn} onPress={signOut}>
+              <LogOut size={16} color={theme.rose} />
+              <Text style={styles.signOutText}>Sign Out</Text>
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.signOutBtn} onPress={signOut}>
-            <LogOut size={16} color={theme.rose} />
-            <Text style={styles.signOutText}>Sign Out</Text>
-          </TouchableOpacity>
-        </View>
+          <View style={styles.card}>
+            <View style={styles.cfHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sectionLabel}>LAN & REMOTE ACCESS</Text>
+                <Text style={styles.cardTitle}>Failover & Cloudflare Token</Text>
+                <Text style={styles.cardSub}>
+                  LAN: {lanUrl || 'Not set'}
+                </Text>
+                <Text style={styles.cardSub}>
+                  Remote:{' '}
+                  {remoteUrl || 'Not configured — connect on LAN to auto-sync'}
+                </Text>
+                <Text style={styles.cardSub}>
+                  CF Access:{' '}
+                  {cfConfigured
+                    ? `Configured (${storedCfClientId})`
+                    : 'Not configured'}
+                </Text>
+              </View>
+              {!editingRemote && (
+                <TouchableOpacity
+                  style={styles.cfEditBtn}
+                  onPress={() => {
+                    setStatusIsError(false);
+                    setStatusMsg(null);
+                    setLanInput(lanUrl || '');
+                    setRemoteInput(remoteUrl || '');
+                    setCfClientSecret('');
+                    setEditingRemote(true);
+                  }}
+                >
+                  <Text style={styles.cfEditBtnText}>Edit</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {lanUrl && !editingRemote ? (
+              <TouchableOpacity
+                style={styles.syncLanBtn}
+                onPress={() => void handleManualSyncLan()}
+                disabled={syncingLan}
+              >
+                {syncingLan ? (
+                  <ActivityIndicator size="small" color={theme.goldLight} />
+                ) : (
+                  <RefreshCw size={14} color={theme.goldLight} />
+                )}
+                <Text style={styles.syncLanBtnText}>
+                  Sync Remote Config from LAN
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {statusMsg ? (
+              <Text style={statusIsError ? styles.errorText : styles.cfSavedMsg}>
+                {statusMsg}
+              </Text>
+            ) : null}
+
+            {editingRemote && (
+              <View style={styles.cfEditor}>
+                <Text style={styles.label}>Local LAN API URL</Text>
+                <TextInput
+                  value={lanInput}
+                  onChangeText={setLanInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  placeholder={DEFAULT_LAN_URL}
+                  placeholderTextColor={theme.subtle}
+                  style={styles.input}
+                />
+
+                <Text style={styles.label}>Remote HTTPS URL</Text>
+                <TextInput
+                  value={remoteInput}
+                  onChangeText={setRemoteInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  placeholder={DEFAULT_REMOTE_PRESET}
+                  placeholderTextColor={theme.subtle}
+                  style={styles.input}
+                />
+
+                <CfAccessFields
+                  clientId={cfClientId}
+                  clientSecret={cfClientSecret}
+                  onChangeClientId={setCfClientId}
+                  onChangeClientSecret={setCfClientSecret}
+                  secretPlaceholder={
+                    cfConfigured
+                      ? 'Saved — leave blank to keep'
+                      : 'Service token client secret'
+                  }
+                />
+                <View style={styles.cfActionRow}>
+                  {cfConfigured && (
+                    <TouchableOpacity
+                      style={[styles.cfActionBtn, styles.cfDangerBtn]}
+                      onPress={handleRemoveSignedInCfAccess}
+                    >
+                      <Text style={styles.cfDangerText}>Remove CF</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.cfActionBtn, styles.cfCancelBtn]}
+                    onPress={() => void handleCancelSignedInEdit()}
+                  >
+                    <Text style={styles.cfCancelText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.cfActionBtn, styles.cfSaveBtn]}
+                    onPress={() => void handleSaveSignedInConnection()}
+                  >
+                    <Text style={styles.cfSaveText}>Save</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+        </>
       ) : (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Connect to Bar Assistant</Text>
           <Text style={styles.cardSub}>
-            On home Wi-Fi, use the LAN endpoint to bypass Cloudflare Google OAuth.
+            Sign in on your home Wi-Fi first — CocktailLab automatically syncs your
+            remote URL and Cloudflare Access token from your server.
           </Text>
 
           <View style={styles.presetRow}>
-            {PRESET_URLS.map((preset) => (
-              <TouchableOpacity
-                key={preset.url}
-                onPress={() => setServerUrl(preset.url)}
+            <TouchableOpacity
+              onPress={() => setLanInput(DEFAULT_LAN_URL)}
+              style={[
+                styles.presetChip,
+                lanInput === DEFAULT_LAN_URL && styles.presetChipActive,
+              ]}
+            >
+              <Text
                 style={[
-                  styles.presetChip,
-                  serverUrl === preset.url && styles.presetChipActive,
+                  styles.presetChipText,
+                  lanInput === DEFAULT_LAN_URL && styles.presetChipTextActive,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.presetChipText,
-                    serverUrl === preset.url && styles.presetChipTextActive,
-                  ]}
-                >
-                  {preset.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
+                Home LAN (192.168.5.25:3100)
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          <Text style={styles.label}>API Endpoint</Text>
+          <Text style={styles.label}>Local LAN API URL</Text>
           <TextInput
-            value={serverUrl}
-            onChangeText={setServerUrl}
+            value={lanInput}
+            onChangeText={setLanInput}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
-            placeholder="http://192.168.5.25:3100/api"
+            placeholder={DEFAULT_LAN_URL}
             placeholderTextColor={theme.subtle}
             style={styles.input}
           />
@@ -138,7 +454,7 @@ export function SettingsScreen() {
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"
-            placeholder="darrincalves@gmail.com"
+            placeholder="you@example.com"
             placeholderTextColor={theme.subtle}
             style={styles.input}
           />
@@ -152,6 +468,69 @@ export function SettingsScreen() {
             placeholderTextColor={theme.subtle}
             style={styles.input}
           />
+
+          <TouchableOpacity
+            style={styles.cfToggleRow}
+            onPress={() => setShowRemoteSection((v) => !v)}
+          >
+            {showRemoteSection ? (
+              <ChevronDown size={15} color={theme.gold} />
+            ) : (
+              <ChevronRight size={15} color={theme.muted} />
+            )}
+            <Text style={styles.cfToggleText}>
+              Remote access (optional)
+              {remoteInput.trim() || cfClientId.trim() ? ' · configured' : ''}
+            </Text>
+          </TouchableOpacity>
+
+          {showRemoteSection && (
+            <View style={styles.cfEditor}>
+              <Text style={styles.cardSub}>
+                Optional away-from-home URL. When configured, CocktailLab tries
+                Local LAN first and falls back to HTTPS automatically.
+              </Text>
+
+              <View style={styles.presetRow}>
+                <TouchableOpacity
+                  onPress={() => setRemoteInput(DEFAULT_REMOTE_PRESET)}
+                  style={[
+                    styles.presetChip,
+                    remoteInput === DEFAULT_REMOTE_PRESET && styles.presetChipActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.presetChipText,
+                      remoteInput === DEFAULT_REMOTE_PRESET &&
+                        styles.presetChipTextActive,
+                    ]}
+                  >
+                    Use {DEFAULT_REMOTE_PRESET}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.label}>Remote HTTPS URL</Text>
+              <TextInput
+                value={remoteInput}
+                onChangeText={setRemoteInput}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                placeholder={DEFAULT_REMOTE_PRESET}
+                placeholderTextColor={theme.subtle}
+                style={styles.input}
+              />
+
+              <CfAccessFields
+                clientId={cfClientId}
+                clientSecret={cfClientSecret}
+                onChangeClientId={setCfClientId}
+                onChangeClientSecret={setCfClientSecret}
+              />
+            </View>
+          )}
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
@@ -241,6 +620,26 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   cardTitle: { color: theme.cream, fontSize: 17, fontWeight: '700' },
   cardSub: { color: theme.muted, fontSize: 13, lineHeight: 18 },
+  transportBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  transportBadgeLan: {
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderColor: 'rgba(16, 185, 129, 0.4)',
+  },
+  transportBadgeRemote: {
+    backgroundColor: theme.goldDim,
+    borderColor: theme.borderStrong,
+  },
+  transportBadgeText: { fontSize: 11, fontWeight: '700' },
+  transportBadgeTextLan: { color: theme.emerald },
+  transportBadgeTextRemote: { color: theme.goldLight },
   urlChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -332,4 +731,91 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  cfToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 6,
+    paddingBottom: 2,
+  },
+  cfToggleText: {
+    color: theme.goldLight,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cfHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  cfEditBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: theme.goldDim,
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+  },
+  cfEditBtnText: {
+    color: theme.goldLight,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  syncLanBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: theme.surfaceElevated,
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+  },
+  syncLanBtnText: {
+    color: theme.goldLight,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cfSavedMsg: {
+    color: theme.emerald,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  cfEditor: {
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+    gap: 10,
+  },
+  cfActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+  },
+  cfActionBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  cfDangerBtn: {
+    borderColor: 'rgba(251, 113, 133, 0.35)',
+    backgroundColor: 'rgba(251, 113, 133, 0.08)',
+  },
+  cfDangerText: { color: theme.rose, fontSize: 13, fontWeight: '600' },
+  cfCancelBtn: {
+    borderColor: theme.border,
+    backgroundColor: theme.surfaceElevated,
+  },
+  cfCancelText: { color: theme.muted, fontSize: 13, fontWeight: '600' },
+  cfSaveBtn: {
+    borderColor: theme.gold,
+    backgroundColor: theme.gold,
+  },
+  cfSaveText: { color: theme.bg, fontSize: 13, fontWeight: '700' },
 });

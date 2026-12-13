@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import {
   Camera,
   Check,
@@ -9,6 +9,10 @@ import {
   Upload,
 } from 'lucide-react';
 import { useBar } from '../context/BarContext';
+import {
+  ShelfScanConfirmModal,
+  useShelfPhotoScanner,
+} from '../components/ShelfScanConfirmModal';
 import type { Cocktail } from '../types/barAssistant';
 import type { NavTab } from '../components/Navbar';
 
@@ -28,30 +32,17 @@ export function LoungeDashboard({ onSelectCocktail, onNavigate }: LoungeDashboar
     toggleIngredientInShoppingList,
     toggleIngredientInShelf,
     scanShelfPhoto,
+    confirmScannedBottles,
   } = useBar();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [scanResult, setScanResult] = useState<string[] | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const scanner = useShelfPhotoScanner({ scanShelfPhoto, confirmScannedBottles });
 
   const topRecommendation = recommendedIngredients[0];
   const topRecIngredient = topRecommendation
     ? ingredients.find((i) => i.id === topRecommendation.id)
     : null;
-
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setScanning(true);
-    setScanResult(null);
-    try {
-      const res = await scanShelfPhoto(file);
-      setScanResult(res.matchedNames);
-    } finally {
-      setScanning(false);
-      e.target.value = '';
-    }
-  };
 
   // Flatten first 4 menu items for the mobile speakeasy preview
   const mobilePreviewItems = menu.categories.flatMap((cat) => cat.items).slice(0, 4);
@@ -243,26 +234,48 @@ export function LoungeDashboard({ onSelectCocktail, onNavigate }: LoungeDashboar
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
-                onChange={handlePhotoSelect}
+                onChange={(e) => void scanner.handleFileChange(e)}
+                className="hidden"
+              />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => void scanner.handleFileChange(e)}
                 className="hidden"
               />
 
-              <button
-                type="button"
-                disabled={scanning}
-                onClick={() => fileInputRef.current?.click()}
-                className="mt-4 flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#e2b86b]/40 bg-[#141418] px-4 py-6 text-center transition hover:border-[#e2b86b]/75 hover:bg-[#1a1814]"
-              >
-                <Upload className="h-5 w-5 text-[#e2b86b]" />
-                <span className="text-xs font-semibold text-[#f3d79e]">
-                  {scanning ? 'Analyzing bottles on shelf…' : 'Upload Shelf Photo'}
-                </span>
-                <span className="text-[11px] text-[#9b9186]">JPG, PNG, or HEIC</span>
-              </button>
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={scanner.scanning}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#e2b86b]/45 bg-[#141418] px-3 py-5 text-center transition hover:border-[#e2b86b]/75 hover:bg-[#1a1814] disabled:opacity-60"
+                >
+                  <Camera className="h-5 w-5 text-[#e2b86b]" />
+                  <span className="text-xs font-semibold text-[#f3d79e]">
+                    {scanner.scanning ? 'Analyzing…' : 'Take Photo'}
+                  </span>
+                  <span className="text-[10px] text-[#9b9186]">Camera</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={scanner.scanning}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#e2b86b]/40 bg-[#141418] px-3 py-5 text-center transition hover:border-[#e2b86b]/75 hover:bg-[#1a1814] disabled:opacity-60"
+                >
+                  <Upload className="h-5 w-5 text-[#e2b86b]" />
+                  <span className="text-xs font-semibold text-[#f3d79e]">
+                    {scanner.scanning ? 'Analyzing…' : 'Upload Photo'}
+                  </span>
+                  <span className="text-[10px] text-[#9b9186]">JPG, PNG, HEIC</span>
+                </button>
+              </div>
 
-              {scanResult && (
+              {scanner.addedNames && scanner.addedNames.length > 0 && (
                 <div className="mt-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-200">
-                  Added to shelf: <strong>{scanResult.join(', ')}</strong>
+                  Confirmed &amp; added to shelf: <strong>{scanner.addedNames.join(', ')}</strong>
                 </div>
               )}
             </div>
@@ -404,6 +417,18 @@ export function LoungeDashboard({ onSelectCocktail, onNavigate }: LoungeDashboar
           </div>
         </div>
       </aside>
+
+      <ShelfScanConfirmModal
+        open={scanner.modalOpen}
+        photoPreviewUrl={scanner.photoPreviewUrl}
+        scanning={scanner.scanning}
+        saving={scanner.saving}
+        error={scanner.scanError}
+        result={scanner.scanResult}
+        barName={activeBar.name}
+        onClose={scanner.handleClose}
+        onConfirm={scanner.handleConfirm}
+      />
     </div>
   );
 }

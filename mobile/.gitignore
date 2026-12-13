@@ -10,5 +10,9 @@ ios/
 *.mobileprovision
 *.orig.*
 web-build/
+build/
+*.aab
+*.ipa
+*.apk
 .env
 .env.local

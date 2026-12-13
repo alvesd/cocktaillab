@@ -6,8 +6,10 @@ import type {
   CreateCocktailInput,
   Ingredient,
   MenuPublic,
+  PrivateMenu,
   RecommendedIngredient,
   ShelfPhotoResult,
+  UpdateMenuPayload,
   UserProfile,
 } from '../types/barAssistant';
 
@@ -178,7 +180,7 @@ export class BarAssistantClient {
   }
 
   async getIngredients(perPage = 100): Promise<Ingredient[]> {
-    return this.request(`/ingredients?per_page=${perPage}&include=images,tasteDescriptors`);
+    return this.request(`/ingredients?per_page=${perPage}&include=images`);
   }
 
   async batchAddToBarShelf(barId: number, ingredientIds: number[]): Promise<void> {
@@ -221,13 +223,44 @@ export class BarAssistantClient {
     return this.request(`/public/bars/${barIdOrSlug}/menu`, { includeBarHeader: false });
   }
 
+  async getMenu(): Promise<PrivateMenu> {
+    return this.request('/menu');
+  }
+
+  async updateMenu(payload: UpdateMenuPayload): Promise<void> {
+    await this.request('/menu', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   async scanShelfFromPhoto(file: File): Promise<ShelfPhotoResult> {
     const formData = new FormData();
-    formData.append('image', file);
-    return this.request('/generate/shelf-from-photo', {
+    formData.append('images[]', file);
+    formData.append('dry_run', '1');
+    const raw = await this.request<{
+      stocked?: Array<{ id: number; name: string; slug?: string }>;
+      matched?: Array<{ id: number; name: string; slug?: string; confidence?: number }>;
+      ingredients?: Array<{ id: number; name: string; slug?: string }>;
+      unmatched?: string[];
+    }>('/generate/shelf-from-photo', {
       method: 'POST',
       body: formData,
     });
+
+    const list = raw?.stocked ?? raw?.matched ?? raw?.ingredients ?? [];
+    return {
+      matched: list.map((item) => ({
+        id: item.id,
+        name: item.name,
+        slug: item.slug,
+        confidence:
+          'confidence' in item && typeof item.confidence === 'number'
+            ? item.confidence
+            : undefined,
+      })),
+      unmatched: raw?.unmatched ?? [],
+    };
   }
 
   async createCocktail(input: CreateCocktailInput): Promise<Cocktail> {
@@ -340,5 +373,9 @@ export class BarAssistantClient {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  }
+
+  async deleteIngredient(id: number): Promise<void> {
+    await this.request(`/ingredients/${id}`, { method: 'DELETE' });
   }
 }

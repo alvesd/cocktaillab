@@ -16,8 +16,11 @@ import type {
   CreateCocktailInput,
   Ingredient,
   MenuPublic,
+  PrivateMenu,
   RecommendedIngredient,
+  ShelfPhotoResult,
   UnitSystem,
+  UpdateMenuPayload,
   UserProfile,
 } from '../types/barAssistant';
 
@@ -34,6 +37,8 @@ interface BarContextValue {
   collections: Collection[];
   recommendedIngredients: RecommendedIngredient[];
   menu: MenuPublic;
+  menuEnabled: boolean;
+  menuSaving: boolean;
   unit: UnitSystem;
   isLoading: boolean;
   error: string | null;
@@ -42,11 +47,14 @@ interface BarContextValue {
   toggleFavorite: (cocktailId: number) => Promise<void>;
   toggleIngredientInShelf: (ingredientId: number) => Promise<void>;
   toggleIngredientInShoppingList: (ingredientId: number) => Promise<void>;
+  markIngredientAllOut: (ingredientId: number) => Promise<void>;
+  deleteIngredient: (ingredientId: number) => Promise<void>;
   rateCocktail: (cocktailId: number, rating: number) => Promise<void>;
   connectLiveServer: (serverUrl: string, email: string, password: string) => Promise<void>;
   switchToDemoMode: () => void;
   refreshData: () => Promise<void>;
-  scanShelfPhoto: (file: File) => Promise<{ matchedNames: string[] }>;
+  scanShelfPhoto: (file: File) => Promise<ShelfPhotoResult>;
+  confirmScannedBottles: (ingredientIds: number[]) => Promise<void>;
   createBar: (name: string, subtitle?: string) => Promise<void>;
   updateBar: (id: number, payload: { name: string; subtitle?: string; description?: string }) => Promise<void>;
   joinBarByCode: (inviteCode: string) => Promise<void>;
@@ -58,9 +66,11 @@ interface BarContextValue {
   createCollection: (name: string, description: string, isShared: boolean) => Promise<void>;
   toggleCocktailInCollection: (collectionId: number, cocktailId: number) => Promise<void>;
   deleteCollection: (collectionId: number) => Promise<void>;
-  addCocktailToMenuCategory: (categoryName: string, cocktailId: number, price?: number) => void;
-  removeCocktailFromMenuCategory: (categoryName: string, cocktailName: string) => void;
-  addMenuCategory: (name: string, subtitle?: string) => void;
+  toggleMenuEnabled: (enabled: boolean) => Promise<void>;
+  addCocktailToMenuCategory: (categoryName: string, cocktailId: number, price?: number) => Promise<void>;
+  removeCocktailFromMenuCategory: (categoryName: string, cocktailName: string, itemId?: number) => Promise<void>;
+  addMenuCategory: (name: string, subtitle?: string) => Promise<void>;
+  removeMenuCategory: (categoryName: string) => Promise<void>;
   addCustomBottle: (name: string, category: string, strength: number, origin?: string) => Promise<void>;
 }
 
@@ -101,6 +111,115 @@ function loadSession(): StoredSession {
   };
 }
 
+function createEmptyMenuForBar(bar: Bar, isEnabled = false): MenuPublic {
+  return {
+    is_enabled: isEnabled,
+    bar: {
+      name: bar.name,
+      is_public: bar.is_public,
+      slug: bar.slug,
+      subtitle: bar.subtitle,
+      description: bar.description,
+    },
+    updated_at: null,
+    categories: [],
+  };
+}
+
+function mapPrivateMenuToMenuPublic(
+  privateMenu: PrivateMenu,
+  bar: Bar,
+  barCocktails: Cocktail[]
+): MenuPublic {
+  return {
+    is_enabled: privateMenu.is_enabled,
+    bar: {
+      name: bar.name,
+      is_public: bar.is_public,
+      slug: bar.slug,
+      subtitle: bar.subtitle,
+      description: bar.description,
+    },
+    updated_at: privateMenu.updated_at,
+    categories: privateMenu.categories.map((cat) => ({
+      name: cat.name,
+      sort: cat.sort,
+      is_enabled: cat.is_enabled,
+      items: cat.items.map((item) => {
+        const matched =
+          item.type === 'cocktail' ? barCocktails.find((c) => c.id === item.id) : undefined;
+        return {
+          id: item.id,
+          type: item.type,
+          sort: item.sort,
+          name: item.name,
+          slug: matched?.slug ?? null,
+          public_id: matched?.public_id ?? null,
+          description: item.description ?? matched?.description ?? null,
+          image: matched?.images?.[0]?.url ?? null,
+          is_bar_inventory_aware: item.is_bar_inventory_aware,
+          tags: matched?.tags?.slice(0, 3).map((t) => t.name) ?? [],
+          abv: matched?.abv ?? null,
+          glass: matched?.glass?.name ?? null,
+          price: item.price
+            ? {
+                price: item.price.price,
+                formatted_price: item.price.formatted_price,
+                currency: item.price.currency,
+              }
+            : null,
+        };
+      }),
+    })),
+  };
+}
+
+function resolveCurrencyCode(raw: string | undefined | null, fallback = 'USD'): string {
+  const candidate = (raw ?? '').trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(candidate) ? candidate : fallback;
+}
+
+function buildUpdateMenuPayload(
+  currentMenu: MenuPublic,
+  isEnabled: boolean,
+  bar: Bar,
+  barCocktails: Cocktail[]
+): UpdateMenuPayload {
+  const defaultCurrency = resolveCurrencyCode(bar.settings?.default_currency, 'USD');
+
+  return {
+    is_enabled: isEnabled,
+    categories: currentMenu.categories.map((cat, catIdx) => {
+      const items = cat.items
+        .map((item, itemIdx) => {
+          const resolvedId =
+            item.id ??
+            barCocktails.find((c) => c.slug === item.slug || c.name === item.name)?.id;
+          if (typeof resolvedId !== 'number' || !Number.isFinite(resolvedId)) {
+            return null;
+          }
+          const numericPrice = Number(item.price?.price);
+          return {
+            id: resolvedId,
+            type: item.type,
+            sort: itemIdx + 1,
+            price: Number.isFinite(numericPrice) ? numericPrice : 0,
+            currency: resolveCurrencyCode(item.price?.currency, defaultCurrency),
+            is_bar_inventory_aware: Boolean(item.is_bar_inventory_aware ?? false),
+          };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+      return {
+        name: cat.name.trim(),
+        sort: catIdx + 1,
+        is_enabled: cat.is_enabled ?? true,
+        items,
+      };
+    }),
+  };
+}
+
 export function BarProvider({ children }: { children: React.ReactNode }) {
   const initial = useMemo(() => loadSession(), []);
 
@@ -121,6 +240,8 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     DEMO_RECOMMENDED_INGREDIENTS
   );
   const [menu, setMenu] = useState<MenuPublic>(DEMO_MENU);
+  const [menuEnabled, setMenuEnabled] = useState<boolean>(true);
+  const [menuSaving, setMenuSaving] = useState<boolean>(false);
   const [liveStats, setLiveStats] = useState<BarTotalStats | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,28 +315,45 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     return DEMO_RECOMMENDED_INGREDIENTS.filter((r) => !shelfSet.has(r.id));
   }, [mode, recommendedIngredients, ingredients]);
 
-  const loadLiveBarData = async (barIdToLoad: number, activeClient: BarAssistantClient) => {
+  const loadLiveBarData = async (
+    barIdToLoad: number,
+    activeClient: BarAssistantClient,
+    targetBarOverride?: Bar
+  ) => {
     setIsLoading(true);
     setError(null);
+    const targetBar =
+      targetBarOverride ?? bars.find((b) => b.id === barIdToLoad) ?? activeBar;
     try {
       activeClient.updateConfig({ barId: barIdToLoad });
-      const [statsRes, cocktailsRes, ingredientsRes, recRes] = await Promise.allSettled([
+      const [statsRes, cocktailsRes, ingredientsRes, recRes, menuRes] = await Promise.allSettled([
         activeClient.getBarStats(barIdToLoad),
         activeClient.getCocktails({ perPage: 80 }),
         activeClient.getIngredients(150),
         activeClient.getRecommendedBarIngredients(barIdToLoad),
+        activeClient.getMenu(),
       ]);
+
+      const loadedCocktails =
+        cocktailsRes.status === 'fulfilled' ? cocktailsRes.value : cocktails;
 
       if (statsRes.status === 'fulfilled') setLiveStats(statsRes.value);
       if (cocktailsRes.status === 'fulfilled') setCocktails(cocktailsRes.value);
       if (ingredientsRes.status === 'fulfilled') setIngredients(ingredientsRes.value);
       if (recRes.status === 'fulfilled') setRecommendedIngredients(recRes.value);
 
-      try {
-        const publicMenu = await activeClient.getPublicMenu(barIdToLoad);
-        setMenu(publicMenu);
-      } catch {
-        // Bar public menu might not be enabled yet
+      if (menuRes.status === 'fulfilled') {
+        setMenuEnabled(menuRes.value.is_enabled);
+        setMenu(mapPrivateMenuToMenuPublic(menuRes.value, targetBar, loadedCocktails));
+      } else {
+        try {
+          const publicMenu = await activeClient.getPublicMenu(targetBar.slug);
+          setMenu({ ...publicMenu, is_enabled: true });
+          setMenuEnabled(true);
+        } catch {
+          setMenu(createEmptyMenuForBar(targetBar, false));
+          setMenuEnabled(false);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load bar data');
@@ -232,11 +370,10 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
           setUser(profile);
           if (barList.length > 0) {
             setBars(barList);
-            const targetBarId = barList.some((b) => b.id === activeBarId)
-              ? activeBarId
-              : barList[0].id;
-            setActiveBarIdState(targetBarId);
-            await loadLiveBarData(targetBarId, client);
+            const targetBar =
+              barList.find((b) => b.id === activeBarId) ?? barList[0];
+            setActiveBarIdState(targetBar.id);
+            await loadLiveBarData(targetBar.id, client, targetBar);
           }
         } catch (err) {
           setError(err instanceof Error ? err.message : 'Unable to reach Bar Assistant API');
@@ -270,7 +407,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
       if (barList.length > 0) {
         setBars(barList);
         setActiveBarIdState(barList[0].id);
-        await loadLiveBarData(barList[0].id, tempClient);
+        await loadLiveBarData(barList[0].id, tempClient, barList[0]);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed';
@@ -292,13 +429,16 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     setIngredients(DEMO_INGREDIENTS);
     setRecommendedIngredients(DEMO_RECOMMENDED_INGREDIENTS);
     setMenu(DEMO_MENU);
+    setMenuEnabled(true);
+    setMenuSaving(false);
     setLiveStats(null);
   };
 
   const setActiveBarId = (barId: number) => {
     setActiveBarIdState(barId);
     if (mode === 'live' && token) {
-      void loadLiveBarData(barId, client);
+      const targetBar = bars.find((b) => b.id === barId);
+      void loadLiveBarData(barId, client, targetBar);
     }
   };
 
@@ -360,6 +500,54 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const markIngredientAllOut = async (ingredientId: number) => {
+    const target = ingredients.find((i) => i.id === ingredientId);
+    if (!target) return;
+
+    const priorShelf = target.in_bar_shelf;
+    const priorShopping = target.in_shopping_list;
+
+    setIngredients((prev) =>
+      prev.map((i) =>
+        i.id === ingredientId
+          ? { ...i, in_bar_shelf: false, in_shopping_list: true }
+          : i
+      )
+    );
+
+    if (mode === 'live') {
+      try {
+        await client.batchRemoveFromBarShelf(activeBar.id, [ingredientId]);
+        if (user && !priorShopping) {
+          await client.batchAddShoppingList(user.id, [ingredientId]);
+        }
+        await loadLiveBarData(activeBar.id, client);
+      } catch (err) {
+        setIngredients((prev) =>
+          prev.map((i) =>
+            i.id === ingredientId
+              ? { ...i, in_bar_shelf: priorShelf, in_shopping_list: priorShopping }
+              : i
+          )
+        );
+        const msg = err instanceof Error ? err.message : 'Failed to mark bottle as all out';
+        setError(msg);
+        throw err;
+      }
+    }
+  };
+
+  const deleteIngredient = async (ingredientId: number) => {
+    if (mode === 'live') {
+      await client.deleteIngredient(ingredientId);
+      setIngredients((prev) => prev.filter((i) => i.id !== ingredientId));
+      await loadLiveBarData(activeBar.id, client);
+      return;
+    }
+
+    setIngredients((prev) => prev.filter((i) => i.id !== ingredientId));
+  };
+
   const rateCocktail = async (cocktailId: number, rating: number) => {
     setCocktails((prev) =>
       prev.map((c) =>
@@ -380,24 +568,60 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const scanShelfPhoto = async (file: File): Promise<{ matchedNames: string[] }> => {
+  const scanShelfPhoto = async (file: File): Promise<ShelfPhotoResult> => {
+    const previousShelfIds = new Set(
+      ingredients.filter((i) => i.in_bar_shelf).map((i) => i.id)
+    );
+
     if (mode === 'live') {
       const res = await client.scanShelfFromPhoto(file);
-      const ids = res.matched.map((m) => m.id);
-      if (ids.length > 0) {
-        await client.batchAddToBarShelf(activeBar.id, ids);
-        await loadLiveBarData(activeBar.id, client);
+      const matched = res.matched.map((m) => ({
+        ...m,
+        alreadyInShelf: previousShelfIds.has(m.id),
+      }));
+      const newlyDetectedIds = matched
+        .filter((m) => !m.alreadyInShelf)
+        .map((m) => m.id);
+
+      // Production barassistant/server:v6 ignores dry_run and auto-stocks matches;
+      // roll back newly stocked bottles immediately until the user confirms them.
+      if (newlyDetectedIds.length > 0) {
+        await client.batchRemoveFromBarShelf(activeBar.id, newlyDetectedIds).catch(() => undefined);
       }
-      return { matchedNames: res.matched.map((m) => m.name) };
+
+      return {
+        matched,
+        unmatched: res.unmatched,
+      };
     }
 
-    // Demo simulation: detect Green Chartreuse & Absinthe Verte and add to shelf
+    // Demo simulation: detect Green Chartreuse & Absinthe Verte for confirmation
     await new Promise((r) => setTimeout(r, 900));
-    const demoMatches = [14, 25];
+    const demoIds = [14, 25];
+    const matched = demoIds.map((id) => {
+      const ing = ingredients.find((i) => i.id === id);
+      return {
+        id,
+        name: ing?.name ?? (id === 14 ? 'Green Chartreuse' : 'Absinthe Verte'),
+        slug: ing?.slug,
+        alreadyInShelf: previousShelfIds.has(id),
+      };
+    });
+    return { matched, unmatched: [] };
+  };
+
+  const confirmScannedBottles = async (ingredientIds: number[]) => {
+    if (ingredientIds.length === 0) return;
+    if (mode === 'live') {
+      await client.batchAddToBarShelf(activeBar.id, ingredientIds);
+      await loadLiveBarData(activeBar.id, client);
+      return;
+    }
+
+    const idSet = new Set(ingredientIds);
     setIngredients((prev) =>
-      prev.map((i) => (demoMatches.includes(i.id) ? { ...i, in_bar_shelf: true } : i))
+      prev.map((i) => (idSet.has(i.id) ? { ...i, in_bar_shelf: true } : i))
     );
-    return { matchedNames: ['Green Chartreuse', 'Absinthe Verte'] };
   };
 
   const refreshData = async () => {
@@ -416,7 +640,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
           barList.find((b) => b.name.toLowerCase() === name.toLowerCase()) ??
           barList.reduce((max, b) => (b.id > max.id ? b : max), barList[0]);
         setActiveBarIdState(newest.id);
-        await loadLiveBarData(newest.id, client);
+        await loadLiveBarData(newest.id, client, newest);
       }
       return;
     }
@@ -475,7 +699,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         setBars(barList);
         const newest = barList.reduce((max, b) => (b.id > max.id ? b : max), barList[0]);
         setActiveBarIdState(newest.id);
-        await loadLiveBarData(newest.id, client);
+        await loadLiveBarData(newest.id, client, newest);
       }
       return;
     }
@@ -728,20 +952,68 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     setCollections((prev) => prev.filter((c) => c.id !== collectionId));
   };
 
-  const addCocktailToMenuCategory = (categoryName: string, cocktailId: number, price = 16) => {
+  const persistMenu = async (nextMenu: MenuPublic, nextEnabled: boolean) => {
+    const prevMenu = menu;
+    const prevEnabled = menuEnabled;
+
+    setMenu({ ...nextMenu, is_enabled: nextEnabled });
+    setMenuEnabled(nextEnabled);
+
+    if (mode !== 'live') {
+      return;
+    }
+
+    setMenuSaving(true);
+    setError(null);
+    try {
+      const payload = buildUpdateMenuPayload(nextMenu, nextEnabled, activeBar, cocktails);
+      await client.updateMenu(payload);
+      const fresh = await client.getMenu();
+      setMenuEnabled(fresh.is_enabled);
+      setMenu(mapPrivateMenuToMenuPublic(fresh, activeBar, cocktails));
+    } catch (err) {
+      setMenu(prevMenu);
+      setMenuEnabled(prevEnabled);
+      setError(err instanceof Error ? err.message : 'Failed to save menu');
+      throw err;
+    } finally {
+      setMenuSaving(false);
+    }
+  };
+
+  const toggleMenuEnabled = async (enabled: boolean) => {
+    await persistMenu(menu, enabled);
+  };
+
+  const addCocktailToMenuCategory = async (
+    categoryName: string,
+    cocktailId: number,
+    price = 16
+  ) => {
     const cocktail = cocktails.find((c) => c.id === cocktailId);
     if (!cocktail) return;
-    setMenu((prev) => ({
-      ...prev,
+
+    const currency = resolveCurrencyCode(activeBar.settings?.default_currency, 'USD');
+    const numericPrice = Number.isFinite(Number(price)) ? Number(price) : 0;
+
+    const nextMenu: MenuPublic = {
+      ...menu,
       updated_at: new Date().toISOString(),
-      categories: prev.categories.map((cat) => {
+      categories: menu.categories.map((cat) => {
         if (cat.name !== categoryName) return cat;
-        if (cat.items.some((i) => i.slug === cocktail.slug)) return cat;
+        if (
+          cat.items.some(
+            (i) => i.id === cocktail.id || (cocktail.slug && i.slug === cocktail.slug)
+          )
+        ) {
+          return cat;
+        }
         return {
           ...cat,
           items: [
             ...cat.items,
             {
+              id: cocktail.id,
               type: 'cocktail',
               sort: cat.items.length + 1,
               name: cocktail.name,
@@ -751,38 +1023,83 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
                 cocktail.ingredients?.map((i) => i.ingredient.name).join(', ') ||
                 cocktail.description,
               image: cocktail.images?.[0]?.url ?? null,
+              is_bar_inventory_aware: false,
               tags: cocktail.tags?.slice(0, 3).map((t) => t.name) ?? [],
               abv: cocktail.abv,
               glass: cocktail.glass?.name ?? null,
-              price: { price, formatted_price: `$${price}`, currency: 'USD' },
+              price: {
+                price: numericPrice,
+                formatted_price: `$${numericPrice}`,
+                currency,
+              },
             },
           ],
         };
       }),
-    }));
+    };
+
+    await persistMenu(nextMenu, menuEnabled);
   };
 
-  const removeCocktailFromMenuCategory = (categoryName: string, cocktailName: string) => {
-    setMenu((prev) => ({
-      ...prev,
+  const removeCocktailFromMenuCategory = async (
+    categoryName: string,
+    cocktailName: string,
+    itemId?: number
+  ) => {
+    const nextMenu: MenuPublic = {
+      ...menu,
       updated_at: new Date().toISOString(),
-      categories: prev.categories.map((cat) =>
+      categories: menu.categories.map((cat) =>
         cat.name !== categoryName
           ? cat
-          : { ...cat, items: cat.items.filter((i) => i.name !== cocktailName) }
+          : {
+              ...cat,
+              items: cat.items.filter((i) =>
+                itemId !== undefined && i.id !== undefined
+                  ? i.id !== itemId
+                  : i.name !== cocktailName
+              ),
+            }
       ),
-    }));
+    };
+
+    await persistMenu(nextMenu, menuEnabled);
   };
 
-  const addMenuCategory = (name: string, subtitle?: string) => {
-    setMenu((prev) => ({
-      ...prev,
+  const addMenuCategory = async (name: string, subtitle?: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    if (menu.categories.some((c) => c.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+      return;
+    }
+
+    const nextMenu: MenuPublic = {
+      ...menu,
       updated_at: new Date().toISOString(),
       categories: [
-        ...prev.categories,
-        { id: Date.now(), name, subtitle, sort: prev.categories.length + 1, items: [] },
+        ...menu.categories,
+        {
+          id: Date.now(),
+          name: trimmed,
+          subtitle,
+          sort: menu.categories.length + 1,
+          is_enabled: true,
+          items: [],
+        },
       ],
-    }));
+    };
+
+    await persistMenu(nextMenu, menuEnabled);
+  };
+
+  const removeMenuCategory = async (categoryName: string) => {
+    const nextMenu: MenuPublic = {
+      ...menu,
+      updated_at: new Date().toISOString(),
+      categories: menu.categories.filter((cat) => cat.name !== categoryName),
+    };
+
+    await persistMenu(nextMenu, menuEnabled);
   };
 
   const addCustomBottle = async (
@@ -829,6 +1146,8 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         collections,
         recommendedIngredients: dynamicRecommendations,
         menu,
+        menuEnabled,
+        menuSaving,
         unit,
         isLoading,
         error,
@@ -837,11 +1156,14 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         toggleFavorite,
         toggleIngredientInShelf,
         toggleIngredientInShoppingList,
+        markIngredientAllOut,
+        deleteIngredient,
         rateCocktail,
         connectLiveServer,
         switchToDemoMode,
         refreshData,
         scanShelfPhoto,
+        confirmScannedBottles,
         createBar,
         updateBar,
         joinBarByCode,
@@ -853,9 +1175,11 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         createCollection,
         toggleCocktailInCollection,
         deleteCollection,
+        toggleMenuEnabled,
         addCocktailToMenuCategory,
         removeCocktailFromMenuCategory,
         addMenuCategory,
+        removeMenuCategory,
         addCustomBottle,
       }}
     >

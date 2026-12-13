@@ -28,6 +28,7 @@ class ShelfPhotoRequest extends FormRequest
         return [
             'images' => 'required|array|min:1|max:10',
             'images.*' => 'image|max:20480',
+            'dry_run' => 'sometimes|boolean',
         ];
     }
 }

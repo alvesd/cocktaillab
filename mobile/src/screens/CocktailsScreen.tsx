@@ -30,6 +30,7 @@ export function CocktailsScreen() {
   const {
     activeBar,
     cocktails,
+    getImageHeaders,
     unit,
     setUnit,
     isLoading,
@@ -125,7 +126,10 @@ export function CocktailsScreen() {
               }}
             >
               {thumb ? (
-                <Image source={{ uri: thumb }} style={styles.thumb} />
+                <Image
+                  source={{ uri: thumb, headers: getImageHeaders(thumb) }}
+                  style={styles.thumb}
+                />
               ) : (
                 <View style={styles.thumbPlaceholder}>
                   <Martini size={22} color={theme.gold} />
@@ -193,7 +197,10 @@ export function CocktailsScreen() {
             <ScrollView contentContainerStyle={styles.modalContent}>
               {activeSelected.images?.[0]?.url && (
                 <Image
-                  source={{ uri: activeSelected.images[0].url }}
+                  source={{
+                    uri: activeSelected.images[0].url,
+                    headers: getImageHeaders(activeSelected.images[0].url),
+                  }}
                   style={styles.heroImage}
                 />
               )}

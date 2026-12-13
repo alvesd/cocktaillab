@@ -1,6 +1,22 @@
-import { useMemo, useState } from 'react';
-import { Check, CheckCircle2, Copy, Plus, Search, ShoppingBag, Wine } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import {
+  Camera,
+  Check,
+  CheckCircle2,
+  Copy,
+  PackageMinus,
+  Plus,
+  Search,
+  ShoppingBag,
+  Trash2,
+  Wine,
+  X,
+} from 'lucide-react';
 import { useBar } from '../context/BarContext';
+import {
+  ShelfScanConfirmModal,
+  useShelfPhotoScanner,
+} from '../components/ShelfScanConfirmModal';
 
 type ShelfFilter = 'all' | 'in_shelf' | 'shopping_list';
 
@@ -9,12 +25,24 @@ export function ShelfView() {
     ingredients,
     toggleIngredientInShelf,
     toggleIngredientInShoppingList,
+    markIngredientAllOut,
+    deleteIngredient,
     addCustomBottle,
+    scanShelfPhoto,
+    confirmScannedBottles,
     activeBar,
   } = useBar();
+  const scanFileInputRef = useRef<HTMLInputElement | null>(null);
+  const scanner = useShelfPhotoScanner({ scanShelfPhoto, confirmScannedBottles });
   const [tab, setTab] = useState<ShelfFilter>('all');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const [showAddBottle, setShowAddBottle] = useState(false);
   const [bottleName, setBottleName] = useState('');
   const [bottleCat, setBottleCat] = useState('Whiskey');
@@ -62,6 +90,46 @@ export function ShelfView() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleMarkAllOut = async (id: number, name: string) => {
+    setBusyId(id);
+    setActionFeedback(null);
+    try {
+      await markIngredientAllOut(id);
+      setConfirmDeleteId(null);
+      setActionFeedback({
+        type: 'success',
+        text: `Marked ${name} as all out — removed from shelf and added to Shopping List.`,
+      });
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : `Failed to mark ${name} as all out.`,
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteIngredient = async (id: number, name: string) => {
+    setBusyId(id);
+    setActionFeedback(null);
+    try {
+      await deleteIngredient(id);
+      setConfirmDeleteId(null);
+      setActionFeedback({
+        type: 'success',
+        text: `Deleted ${name} from available ingredients.`,
+      });
+    } catch (err) {
+      setActionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : `Failed to delete ${name}.`,
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -96,6 +164,24 @@ export function ShelfView() {
             </button>
           )}
 
+          <input
+            ref={scanFileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void scanner.handleFileChange(e)}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            disabled={scanner.scanning}
+            onClick={() => scanFileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#e2b86b]/35 bg-[#e2b86b]/12 px-3.5 py-2 text-xs font-medium text-[#f3d79e] hover:bg-[#e2b86b]/20 disabled:opacity-60"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            {scanner.scanning ? 'Scanning…' : 'AI Scan Shelf'}
+          </button>
+
           <button
             type="button"
             onClick={() => setShowAddBottle((v) => !v)}
@@ -106,6 +192,32 @@ export function ShelfView() {
           </button>
         </div>
       </div>
+
+      {scanner.addedNames && scanner.addedNames.length > 0 && (
+        <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+          Confirmed &amp; added to {activeBar.name}: <strong>{scanner.addedNames.join(', ')}</strong>
+        </div>
+      )}
+
+      {actionFeedback && (
+        <div
+          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+            actionFeedback.type === 'success'
+              ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-200'
+              : 'border-rose-400/30 bg-rose-500/10 text-rose-200'
+          }`}
+        >
+          <span>{actionFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            aria-label="Dismiss notification"
+            className="rounded p-0.5 hover:bg-white/10"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {showAddBottle && (
         <form
@@ -233,37 +345,112 @@ export function ShelfView() {
               )}
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#e2b86b]/12 pt-3">
-              <button
-                type="button"
-                onClick={() => void toggleIngredientInShelf(ing.id)}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-1.5 text-xs font-semibold transition ${
-                  ing.in_bar_shelf
-                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                    : 'border-[#e2b86b]/25 bg-[#151519] text-[#d8d0c5] hover:border-[#e2b86b]/60'
-                }`}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {ing.in_bar_shelf ? 'In Shelf' : 'Add to Shelf'}
-              </button>
+            <div className="mt-4 border-t border-[#e2b86b]/12 pt-3">
+              {confirmDeleteId === ing.id ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-1.5">
+                  <span className="truncate text-xs text-rose-200">Delete &ldquo;{ing.name}&rdquo;?</span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyId === ing.id}
+                      onClick={() => void handleDeleteIngredient(ing.id, ing.name)}
+                      className="rounded-lg bg-rose-500/80 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+                    >
+                      {busyId === ing.id ? 'Deleting…' : 'Delete'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === ing.id}
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="rounded-lg border border-white/15 bg-[#151519] px-2.5 py-1 text-[11px] font-medium text-[#b5aba0] hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  {ing.in_bar_shelf ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyId === ing.id}
+                        onClick={() => void toggleIngredientInShelf(ing.id)}
+                        title="Remove from shelf"
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        In Shelf
+                      </button>
 
-              <button
-                type="button"
-                onClick={() => void toggleIngredientInShoppingList(ing.id)}
-                aria-label={ing.in_shopping_list ? 'Remove from shopping list' : 'Add to shopping list'}
-                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-                  ing.in_shopping_list
-                    ? 'border-[#e2b86b]/55 bg-[#e2b86b]/18 text-[#f3d79e]'
-                    : 'border-white/12 bg-[#151519] text-[#9b9186] hover:text-[#f4efe6]'
-                }`}
-              >
-                <ShoppingBag className="h-3.5 w-3.5" />
-                {ing.in_shopping_list ? 'Listed' : 'Shop'}
-              </button>
+                      <button
+                        type="button"
+                        disabled={busyId === ing.id}
+                        onClick={() => void handleMarkAllOut(ing.id, ing.name)}
+                        title="Mark all out — removes from shelf and adds to shopping list"
+                        className="inline-flex items-center gap-1 rounded-xl border border-amber-400/35 bg-amber-500/12 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/22 disabled:opacity-60"
+                      >
+                        <PackageMinus className="h-3.5 w-3.5" />
+                        All Out
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyId === ing.id}
+                        onClick={() => void toggleIngredientInShelf(ing.id)}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#e2b86b]/25 bg-[#151519] py-1.5 text-xs font-semibold text-[#d8d0c5] transition hover:border-[#e2b86b]/60 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Add to Shelf
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={busyId === ing.id}
+                        onClick={() => void toggleIngredientInShoppingList(ing.id)}
+                        aria-label={ing.in_shopping_list ? 'Remove from shopping list' : 'Add to shopping list'}
+                        className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-medium transition disabled:opacity-60 ${
+                          ing.in_shopping_list
+                            ? 'border-[#e2b86b]/55 bg-[#e2b86b]/18 text-[#f3d79e]'
+                            : 'border-white/12 bg-[#151519] text-[#9b9186] hover:text-[#f4efe6]'
+                        }`}
+                      >
+                        <ShoppingBag className="h-3.5 w-3.5" />
+                        {ing.in_shopping_list ? 'Listed' : 'Shop'}
+                      </button>
+                    </>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={busyId === ing.id}
+                    onClick={() => setConfirmDeleteId(ing.id)}
+                    aria-label={`Delete ${ing.name}`}
+                    title="Delete ingredient"
+                    className="inline-flex items-center justify-center rounded-xl border border-white/12 bg-[#151519] p-1.5 text-[#9b9186] transition hover:border-rose-400/40 hover:bg-rose-500/12 hover:text-rose-300 disabled:opacity-60"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ))}
       </div>
+
+      <ShelfScanConfirmModal
+        open={scanner.modalOpen}
+        photoPreviewUrl={scanner.photoPreviewUrl}
+        scanning={scanner.scanning}
+        saving={scanner.saving}
+        error={scanner.scanError}
+        result={scanner.scanResult}
+        barName={activeBar.name}
+        onClose={scanner.handleClose}
+        onConfirm={scanner.handleConfirm}
+      />
     </div>
   );
 }

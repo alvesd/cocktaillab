@@ -479,7 +479,7 @@ class GenerateController extends Controller
             }
         }
 
-        if ($stockedIngredientIds !== []) {
+        if ($stockedIngredientIds !== [] && !$request->boolean('dry_run')) {
             $inventoryService->putMultipleIngredientsInStock(new BarInventoryStockChangeRequest($bar->id, $stockedIngredientIds));
         }
 

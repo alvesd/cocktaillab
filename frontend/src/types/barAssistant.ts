@@ -136,7 +136,9 @@ export interface MenuCategory {
   name: string;
   subtitle?: string;
   sort: number;
+  is_enabled?: boolean;
   items: Array<{
+    id?: number;
     type: 'cocktail' | 'ingredient';
     sort: number;
     name: string;
@@ -144,6 +146,7 @@ export interface MenuCategory {
     public_id: string | null;
     description: string | null;
     image: string | null;
+    is_bar_inventory_aware?: boolean;
     tags?: string[];
     abv?: number | null;
     glass?: string | null;
@@ -156,6 +159,7 @@ export interface MenuCategory {
 }
 
 export interface MenuPublic {
+  is_enabled?: boolean;
   bar: {
     name: string;
     is_public: boolean;
@@ -167,14 +171,70 @@ export interface MenuPublic {
   categories: MenuCategory[];
 }
 
+export interface PrivateMenuItem {
+  id: number;
+  type: 'cocktail' | 'ingredient';
+  sort: number;
+  price: {
+    price: number;
+    price_minor: number;
+    formatted_price: string;
+    currency: string;
+  } | null;
+  name: string;
+  description: string | null;
+  is_bar_inventory_aware: boolean;
+  in_shelf?: boolean;
+}
+
+export interface PrivateMenuCategory {
+  name: string;
+  sort: number;
+  is_enabled: boolean;
+  items: PrivateMenuItem[];
+}
+
+export interface PrivateMenu {
+  id: number;
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string | null;
+  categories: PrivateMenuCategory[];
+}
+
+export interface UpdateMenuPayload {
+  is_enabled: boolean;
+  categories: Array<{
+    name: string;
+    sort: number;
+    is_enabled: boolean;
+    items: Array<{
+      id: number;
+      type: 'cocktail' | 'ingredient';
+      sort: number;
+      price: number;
+      currency: string;
+      is_bar_inventory_aware: boolean;
+    }>;
+  }>;
+}
+
 export interface UserProfile {
   id: number;
   name: string;
   email: string;
 }
 
+export interface ShelfPhotoMatch {
+  id: number;
+  name: string;
+  slug?: string;
+  confidence?: number;
+  alreadyInShelf?: boolean;
+}
+
 export interface ShelfPhotoResult {
-  matched: Array<{ id: number; name: string; confidence: number }>;
+  matched: ShelfPhotoMatch[];
   unmatched: string[];
 }
 

@@ -72,6 +72,7 @@ export interface ShelfScanMatch {
   id: number;
   name: string;
   confidence?: number;
+  alreadyInShelf?: boolean;
 }
 
 export interface ShelfPhotoResult {
