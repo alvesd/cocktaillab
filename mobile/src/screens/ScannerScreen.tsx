@@ -22,6 +22,7 @@ import {
   ZapOff,
 } from 'lucide-react-native';
 import { useMobileBar } from '../context/MobileBarContext';
+import type { PhotoUploadMeta } from '../api/client';
 import { theme } from '../theme';
 import type { ShelfPhotoResult } from '../types';
 
@@ -32,25 +33,30 @@ export function ScannerScreen() {
 
   const [flash, setFlash] = useState<'off' | 'on'>('off');
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
+  const [lastPhotoMeta, setLastPhotoMeta] = useState<PhotoUploadMeta | undefined>(
+    undefined
+  );
   const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<ShelfPhotoResult | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
 
-  const processPhoto = async (uri: string) => {
+  const processPhoto = async (uri: string, meta?: PhotoUploadMeta) => {
     setCapturedUri(uri);
+    setLastPhotoMeta(meta);
+    setScanError(null);
     setResult(null);
     setSelectedIds([]);
     setScanning(true);
     try {
-      const scanRes = await scanShelfPhoto(uri);
+      const scanRes = await scanShelfPhoto(uri, meta);
       setResult(scanRes);
       setSelectedIds(scanRes.matched.filter((m) => !m.alreadyInShelf).map((m) => m.id));
     } catch (err) {
-      Alert.alert(
-        'Shelf Scan Failed',
-        err instanceof Error ? err.message : 'Unable to analyze shelf photo.'
-      );
+      const msg = err instanceof Error ? err.message : 'Unable to analyze shelf photo.';
+      setScanError(msg);
+      Alert.alert('Shelf Scan Failed', msg);
     } finally {
       setScanning(false);
     }
@@ -60,11 +66,11 @@ export function ScannerScreen() {
     if (!cameraRef.current) return;
     try {
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.8,
+        quality: 0.6,
         skipProcessing: false,
       });
       if (photo?.uri) {
-        await processPhoto(photo.uri);
+        await processPhoto(photo.uri, { mimeType: 'image/jpeg' });
       }
     } catch (err) {
       Alert.alert('Camera Error', err instanceof Error ? err.message : 'Could not capture photo.');
@@ -74,10 +80,16 @@ export function ScannerScreen() {
   const handlePickFromLibrary = async () => {
     const picker = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.85,
+      quality: 0.6,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     });
     if (!picker.canceled && picker.assets[0]?.uri) {
-      await processPhoto(picker.assets[0].uri);
+      const asset = picker.assets[0];
+      await processPhoto(asset.uri, {
+        fileName: asset.fileName,
+        mimeType: asset.mimeType,
+      });
     }
   };
 
@@ -152,6 +164,8 @@ export function ScannerScreen() {
   const handleCancelScan = () => {
     if (saving) return;
     setCapturedUri(null);
+    setLastPhotoMeta(undefined);
+    setScanError(null);
     setResult(null);
     setSelectedIds([]);
   };
@@ -182,6 +196,25 @@ export function ScannerScreen() {
             <Text style={styles.scanningText}>
               Identifying bottles on your {activeBar.name} shelf…
             </Text>
+          </View>
+        ) : scanError ? (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Shelf Scan Failed</Text>
+            <Text style={styles.scanErrorText}>{scanError}</Text>
+            <View style={styles.confirmActionRow}>
+              <TouchableOpacity
+                style={[styles.secondaryButton, { justifyContent: 'center' }]}
+                onPress={handleCancelScan}
+              >
+                <Text style={styles.secondaryButtonText}>Retake</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.goldButton, { flex: 1 }]}
+                onPress={() => void processPhoto(capturedUri, lastPhotoMeta)}
+              >
+                <Text style={styles.goldButtonText}>Retry Scan</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         ) : result ? (
           <View style={styles.card}>
@@ -403,6 +436,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: 12,
+  },
+  scanErrorText: {
+    color: theme.rose,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 8,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

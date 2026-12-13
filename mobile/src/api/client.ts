@@ -17,6 +17,11 @@ import type {
 
 export type ConnectionTransport = 'lan' | 'remote';
 
+export interface PhotoUploadMeta {
+  fileName?: string | null;
+  mimeType?: string | null;
+}
+
 export type RemoteConfigFetchResult =
   | { status: 'ok'; config: RemoteServerConfig }
   | {
@@ -205,7 +210,38 @@ export class MobileBarAssistantClient {
 
     const json = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new HttpStatusError(json?.message || json?.error || `API Error (${res.status})`);
+      if (res.status === 413 && !json?.message) {
+        throw new HttpStatusError(
+          'HTTP 413: Photo is too large for the server upload limit.'
+        );
+      }
+      if (res.status === 504 && !json?.message) {
+        throw new HttpStatusError(
+          'HTTP 504: AI shelf scan timed out on the server — try again.'
+        );
+      }
+
+      let validationMsg = '';
+      if (json?.errors && typeof json.errors === 'object') {
+        for (const val of Object.values(json.errors as Record<string, unknown>)) {
+          if (Array.isArray(val) && typeof val[0] === 'string' && val[0].trim()) {
+            validationMsg = val[0].trim();
+            break;
+          }
+          if (typeof val === 'string' && val.trim()) {
+            validationMsg = val.trim();
+            break;
+          }
+        }
+      }
+
+      const rawMsg =
+        validationMsg ||
+        (typeof json?.message === 'string' ? json.message.trim() : '') ||
+        (typeof json?.error === 'string' ? json.error.trim() : '');
+      throw new HttpStatusError(
+        rawMsg ? `HTTP ${res.status}: ${rawMsg}` : `API Error (${res.status})`
+      );
     }
     return (json?.data !== undefined ? json.data : json) as T;
   }
@@ -434,10 +470,33 @@ export class MobileBarAssistantClient {
    * Uploads a photo taken with expo-camera or expo-image-picker to Bar Assistant's
    * Gemini Vision shelf scanner endpoint: POST /api/generate/shelf-from-photo
    */
-  async scanShelfFromPhotoUri(uri: string): Promise<ShelfPhotoResult> {
-    const filename = uri.split('/').pop() || 'shelf-photo.jpg';
-    const ext = filename.split('.').pop()?.toLowerCase();
-    const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
+  async scanShelfFromPhotoUri(
+    uri: string,
+    meta?: PhotoUploadMeta
+  ): Promise<ShelfPhotoResult> {
+    if (this.config.barId === null) {
+      throw new HttpStatusError(
+        'No active bar selected — choose a bar in the Account tab first.'
+      );
+    }
+
+    const cleanPath = uri.split('?')[0] ?? uri;
+    const rawName = (meta?.fileName || cleanPath.split('/').pop() || 'shelf-photo.jpg').trim();
+    const rawMime = meta?.mimeType?.toLowerCase() ?? '';
+    const ext = rawName.split('.').pop()?.toLowerCase() ?? '';
+
+    let mimeType = 'image/jpeg';
+    let targetExt = 'jpg';
+    if (rawMime === 'image/png' || (!rawMime && ext === 'png')) {
+      mimeType = 'image/png';
+      targetExt = 'png';
+    } else if (rawMime === 'image/webp' || (!rawMime && ext === 'webp')) {
+      mimeType = 'image/webp';
+      targetExt = 'webp';
+    }
+
+    const baseName = rawName.replace(/\.[^.]+$/, '') || 'shelf-photo';
+    const filename = `${baseName}.${targetExt}`;
 
     const formData = new FormData();
     formData.append('images[]', {
@@ -456,7 +515,7 @@ export class MobileBarAssistantClient {
       method: 'POST',
       body: formData,
       preferActiveTransport: true,
-      timeoutMs: 60000,
+      timeoutMs: 180000,
     });
 
     const matched = raw?.stocked ?? raw?.matched ?? raw?.ingredients ?? [];

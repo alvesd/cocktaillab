@@ -12,6 +12,7 @@ import * as SecureStore from 'expo-secure-store';
 import {
   MobileBarAssistantClient,
   type ConnectionTransport,
+  type PhotoUploadMeta,
   type RemoteConfigFetchResult,
 } from '../api/client';
 import {
@@ -88,7 +89,7 @@ interface MobileBarContextValue {
   refresh: () => Promise<void>;
   toggleFavorite: (cocktailId: number) => Promise<void>;
   toggleIngredientInShelf: (ingredientId: number) => Promise<void>;
-  scanShelfPhoto: (uri: string) => Promise<ShelfPhotoResult>;
+  scanShelfPhoto: (uri: string, meta?: PhotoUploadMeta) => Promise<ShelfPhotoResult>;
   addScannedBottlesToShelf: (ingredientIds: number[]) => Promise<void>;
 }
 
@@ -480,14 +481,17 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const scanShelfPhoto = async (uri: string): Promise<ShelfPhotoResult> => {
+  const scanShelfPhoto = async (
+    uri: string,
+    meta?: PhotoUploadMeta
+  ): Promise<ShelfPhotoResult> => {
     if (!token) {
       throw new Error('Sign in under the Account tab to scan your shelf with Gemini AI.');
     }
     const previousShelfIds = new Set(
       ingredients.filter((i) => i.in_bar_shelf).map((i) => i.id)
     );
-    const res = await client.scanShelfFromPhotoUri(uri);
+    const res = await client.scanShelfFromPhotoUri(uri, meta);
     const matched = res.matched.map((m) => ({
       ...m,
       alreadyInShelf: previousShelfIds.has(m.id),
