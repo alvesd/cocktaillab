@@ -466,6 +466,13 @@ export class MobileBarAssistantClient {
     });
   }
 
+  async createIngredient(payload: { name: string; strength?: number }): Promise<Ingredient> {
+    return this.request('/ingredients', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   /**
    * Uploads a photo taken with expo-camera or expo-image-picker to Bar Assistant's
    * Gemini Vision shelf scanner endpoint: POST /api/generate/shelf-from-photo

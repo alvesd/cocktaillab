@@ -41,6 +41,7 @@ export function ScannerScreen() {
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<ShelfPhotoResult | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectedUnmatched, setSelectedUnmatched] = useState<string[]>([]);
 
   const processPhoto = async (uri: string, meta?: PhotoUploadMeta) => {
     setCapturedUri(uri);
@@ -48,6 +49,7 @@ export function ScannerScreen() {
     setScanError(null);
     setResult(null);
     setSelectedIds([]);
+    setSelectedUnmatched([]);
     setScanning(true);
     try {
       const scanRes = await scanShelfPhoto(uri, meta);
@@ -99,18 +101,26 @@ export function ScannerScreen() {
     );
   };
 
+  const toggleSelectUnmatched = (label: string) => {
+    setSelectedUnmatched((prev) =>
+      prev.includes(label) ? prev.filter((item) => item !== label) : [...prev, label]
+    );
+  };
+
   const handleConfirmAdd = async () => {
-    if (selectedIds.length === 0) return;
+    const count = selectedIds.length + selectedUnmatched.length;
+    if (count === 0) return;
     setSaving(true);
     try {
-      await addScannedBottlesToShelf(selectedIds);
+      await addScannedBottlesToShelf(selectedIds, selectedUnmatched);
       Alert.alert(
         'Shelf Updated',
-        `Added ${selectedIds.length} bottle${selectedIds.length === 1 ? '' : 's'} to ${activeBar.name}!`
+        `Added ${count} bottle${count === 1 ? '' : 's'} to ${activeBar.name}!`
       );
       setCapturedUri(null);
       setResult(null);
       setSelectedIds([]);
+      setSelectedUnmatched([]);
     } catch (err) {
       Alert.alert('Save Failed', err instanceof Error ? err.message : 'Could not update shelf.');
     } finally {
@@ -131,35 +141,10 @@ export function ScannerScreen() {
     );
   }
 
-  if (!permission) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={theme.gold} />
-      </View>
-    );
-  }
-
-  if (!permission.granted) {
-    return (
-      <View style={styles.centered}>
-        <Camera color={theme.gold} size={44} />
-        <Text style={styles.title}>Camera Access Needed</Text>
-        <Text style={styles.subtitle}>
-          Allow camera access to scan bottles on your {activeBar.name} shelf automatically.
-        </Text>
-        <TouchableOpacity style={styles.goldButton} onPress={requestPermission}>
-          <Text style={styles.goldButtonText}>Grant Camera Permission</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.secondaryButton} onPress={handlePickFromLibrary}>
-          <ImageIcon color={theme.goldLight} size={16} />
-          <Text style={styles.secondaryButtonText}>Pick from Photo Library</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
   const newMatches = result?.matched.filter((m) => !m.alreadyInShelf) ?? [];
   const existingMatches = result?.matched.filter((m) => m.alreadyInShelf) ?? [];
+  const unmatchedLabels = result?.unmatched ?? [];
+  const totalSelected = selectedIds.length + selectedUnmatched.length;
 
   const handleCancelScan = () => {
     if (saving) return;
@@ -168,6 +153,7 @@ export function ScannerScreen() {
     setScanError(null);
     setResult(null);
     setSelectedIds([]);
+    setSelectedUnmatched([]);
   };
 
   if (capturedUri) {
@@ -287,10 +273,44 @@ export function ScannerScreen() {
               </View>
             )}
 
-            {result.unmatched.length > 0 && (
+            {unmatchedLabels.length > 0 && (
               <View style={styles.unmatchedBox}>
-                <Text style={styles.unmatchedLabel}>Unmatched Labels</Text>
-                <Text style={styles.unmatchedList}>{result.unmatched.join(' · ')}</Text>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.unmatchedLabel}>
+                    Unmatched Labels ({unmatchedLabels.length})
+                  </Text>
+                  <View style={styles.bulkActionRow}>
+                    <TouchableOpacity
+                      disabled={saving}
+                      onPress={() => setSelectedUnmatched([...unmatchedLabels])}
+                    >
+                      <Text style={styles.bulkActionLink}>Create All</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.bulkActionDot}>·</Text>
+                    <TouchableOpacity disabled={saving} onPress={() => setSelectedUnmatched([])}>
+                      <Text style={styles.bulkActionMuted}>Skip All</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+                {unmatchedLabels.map((label) => {
+                  const checked = selectedUnmatched.includes(label);
+                  return (
+                    <TouchableOpacity
+                      key={label}
+                      disabled={saving}
+                      style={styles.matchRow}
+                      onPress={() => toggleSelectUnmatched(label)}
+                    >
+                      {checked ? (
+                        <CheckCircle2 color={theme.emerald} size={18} />
+                      ) : (
+                        <Circle color={theme.subtle} size={18} />
+                      )}
+                      <Text style={[styles.matchName, { flex: 1, fontSize: 14 }]}>{label}</Text>
+                      <Text style={styles.willAddTag}>{checked ? 'Create & Add' : 'Skip'}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             )}
 
@@ -306,21 +326,48 @@ export function ScannerScreen() {
               <TouchableOpacity
                 style={[
                   styles.goldButton,
-                  { flex: 1, opacity: saving || selectedIds.length === 0 ? 0.55 : 1 },
+                  { flex: 1, opacity: saving || totalSelected === 0 ? 0.55 : 1 },
                 ]}
-                disabled={saving || selectedIds.length === 0}
+                disabled={saving || totalSelected === 0}
                 onPress={handleConfirmAdd}
               >
                 <Text style={styles.goldButtonText}>
                   {saving
                     ? 'Saving…'
-                    : `Confirm & Add ${selectedIds.length} Bottle${selectedIds.length === 1 ? '' : 's'}`}
+                    : `Confirm & Add ${totalSelected} Bottle${totalSelected === 1 ? '' : 's'}`}
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
         ) : null}
       </ScrollView>
+    );
+  }
+
+  if (!permission) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator color={theme.gold} />
+      </View>
+    );
+  }
+
+  if (!permission.granted) {
+    return (
+      <View style={styles.centered}>
+        <Camera color={theme.gold} size={44} />
+        <Text style={styles.title}>Camera Access Needed</Text>
+        <Text style={styles.subtitle}>
+          Allow camera access to scan bottles on your {activeBar.name} shelf automatically.
+        </Text>
+        <TouchableOpacity style={styles.goldButton} onPress={requestPermission}>
+          <Text style={styles.goldButtonText}>Grant Camera Permission</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.secondaryButton} onPress={handlePickFromLibrary}>
+          <ImageIcon color={theme.goldLight} size={16} />
+          <Text style={styles.secondaryButtonText}>Pick from Photo Library</Text>
+        </TouchableOpacity>
+      </View>
     );
   }
 
