@@ -1,6 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Check, CheckCircle2, Copy, Plus, Search, ShoppingBag, Wine } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Camera, Check, CheckCircle2, Copy, Plus, Search, ShoppingBag, Wine } from 'lucide-react';
 import { useBar } from '../context/BarContext';
+import {
+  ShelfScanConfirmModal,
+  useShelfPhotoScanner,
+} from '../components/ShelfScanConfirmModal';
 
 type ShelfFilter = 'all' | 'in_shelf' | 'shopping_list';
 
@@ -10,8 +14,12 @@ export function ShelfView() {
     toggleIngredientInShelf,
     toggleIngredientInShoppingList,
     addCustomBottle,
+    scanShelfPhoto,
+    confirmScannedBottles,
     activeBar,
   } = useBar();
+  const scanFileInputRef = useRef<HTMLInputElement | null>(null);
+  const scanner = useShelfPhotoScanner({ scanShelfPhoto, confirmScannedBottles });
   const [tab, setTab] = useState<ShelfFilter>('all');
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
@@ -96,6 +104,24 @@ export function ShelfView() {
             </button>
           )}
 
+          <input
+            ref={scanFileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => void scanner.handleFileChange(e)}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            disabled={scanner.scanning}
+            onClick={() => scanFileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#e2b86b]/35 bg-[#e2b86b]/12 px-3.5 py-2 text-xs font-medium text-[#f3d79e] hover:bg-[#e2b86b]/20 disabled:opacity-60"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            {scanner.scanning ? 'Scanning…' : 'AI Scan Shelf'}
+          </button>
+
           <button
             type="button"
             onClick={() => setShowAddBottle((v) => !v)}
@@ -106,6 +132,12 @@ export function ShelfView() {
           </button>
         </div>
       </div>
+
+      {scanner.addedNames && scanner.addedNames.length > 0 && (
+        <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+          Confirmed &amp; added to {activeBar.name}: <strong>{scanner.addedNames.join(', ')}</strong>
+        </div>
+      )}
 
       {showAddBottle && (
         <form
@@ -264,6 +296,18 @@ export function ShelfView() {
           </div>
         ))}
       </div>
+
+      <ShelfScanConfirmModal
+        open={scanner.modalOpen}
+        photoPreviewUrl={scanner.photoPreviewUrl}
+        scanning={scanner.scanning}
+        saving={scanner.saving}
+        error={scanner.scanError}
+        result={scanner.scanResult}
+        barName={activeBar.name}
+        onClose={scanner.handleClose}
+        onConfirm={scanner.handleConfirm}
+      />
     </div>
   );
 }

@@ -1,3 +1,8 @@
+import {
+  CfAccessBlockedError,
+  getCfAccessHeaders,
+  isCfAccessLoginUrl,
+} from '../services/cfAccess';
 import type {
   Bar,
   BarTotalStats,
@@ -14,8 +19,14 @@ export interface MobileApiConfig {
   barId: number | null;
 }
 
+let onCfAccessBlockedCallback: (() => void) | null = null;
+
 export class MobileBarAssistantClient {
   private config: MobileApiConfig;
+
+  static onCfAccessBlocked(callback: (() => void) | null) {
+    onCfAccessBlockedCallback = callback;
+  }
 
   constructor(config: MobileApiConfig) {
     this.config = config;
@@ -33,8 +44,10 @@ export class MobileBarAssistantClient {
     const base = this.config.baseUrl.replace(/\/+$/, '');
     const url = `${base}${path.startsWith('/') ? path : `/${path}`}`;
 
+    const cfHeaders = await getCfAccessHeaders();
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      ...cfHeaders,
       ...(extraHeaders as Record<string, string> | undefined),
     };
 
@@ -49,7 +62,29 @@ export class MobileBarAssistantClient {
     }
 
     const res = await fetch(url, { ...rest, headers });
+
+    const wwwAuth = res.headers.get('www-authenticate')?.toLowerCase() ?? '';
+    const location = res.headers.get('location');
+    if (
+      isCfAccessLoginUrl(res.url) ||
+      wwwAuth.includes('cloudflare-access') ||
+      (res.status === 302 && isCfAccessLoginUrl(location))
+    ) {
+      onCfAccessBlockedCallback?.();
+      throw new CfAccessBlockedError();
+    }
+
     if (res.status === 204) return undefined as T;
+
+    const contentType = res.headers.get('content-type')?.toLowerCase() ?? '';
+    if (res.ok && contentType.includes('text/html')) {
+      const html = await res.text().catch(() => '');
+      if (/cloudflareaccess|cdn-cgi\/access/i.test(html)) {
+        onCfAccessBlockedCallback?.();
+        throw new CfAccessBlockedError();
+      }
+      throw new Error(`Unexpected HTML response from server (${res.status})`);
+    }
 
     const json = await res.json().catch(() => null);
     if (!res.ok) {
@@ -128,13 +163,15 @@ export class MobileBarAssistantClient {
     const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
 
     const formData = new FormData();
-    formData.append('image', {
+    formData.append('images[]', {
       uri,
       name: filename,
       type: mimeType,
     } as unknown as Blob);
+    formData.append('dry_run', '1');
 
     const raw = await this.request<{
+      stocked?: Array<{ id: number; name: string }>;
       matched?: Array<{ id: number; name: string; confidence?: number }>;
       ingredients?: Array<{ id: number; name: string }>;
       unmatched?: string[];
@@ -143,7 +180,7 @@ export class MobileBarAssistantClient {
       body: formData,
     });
 
-    const matched = raw?.matched ?? raw?.ingredients ?? [];
+    const matched = raw?.stocked ?? raw?.matched ?? raw?.ingredients ?? [];
     const unmatched = raw?.unmatched ?? [];
     return { matched, unmatched };
   }

@@ -103,7 +103,7 @@ export function PublicMenuStandalone() {
           if (!res.ok) return null;
           const json = await res.json();
           const bar = json?.data ?? json;
-          if (!bar?.slug || !bar?.name) return null;
+          if (!bar?.slug || !bar?.name || bar.is_menu_enabled === false) return null;
           return {
             slug: String(bar.slug),
             name: String(bar.name),
@@ -146,6 +146,9 @@ export function PublicMenuStandalone() {
           { headers: { Accept: 'application/json' } }
         );
         if (!res.ok) {
+          if (res.status === 404) {
+            throw new Error(`Public menu for "${selectedBarSlug}" is not enabled yet.`);
+          }
           throw new Error(`Unable to load menu for "${selectedBarSlug}" (${res.status})`);
         }
         const json = await res.json();

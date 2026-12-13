@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { MobileBarAssistantClient } from '../api/client';
+import {
+  clearCfAccessCredentials,
+  getCfAccessCredentials,
+  getCfAccessHeaders,
+  setCfAccessCredentials,
+} from '../services/cfAccess';
 import type {
   Bar,
   BarTotalStats,
@@ -40,6 +46,11 @@ interface MobileBarContextValue {
   unit: UnitSystem;
   isLoading: boolean;
   error: string | null;
+  cfConfigured: boolean;
+  cfClientId: string;
+  cfAccessHeaders: Record<string, string>;
+  saveCfAccessCredentials: (clientId: string, clientSecret: string) => Promise<void>;
+  clearCfAccessCredentials: () => Promise<void>;
   setUnit: (unit: UnitSystem) => void;
   setActiveBarId: (id: number) => void;
   signIn: (serverUrl: string, email: string, password: string) => Promise<void>;
@@ -72,13 +83,26 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cfConfigured, setCfConfigured] = useState(false);
+  const [cfClientId, setCfClientId] = useState('');
+  const [cfAccessHeaders, setCfAccessHeaders] = useState<Record<string, string>>({});
+
+  const refreshCfAccessState = async () => {
+    const [creds, headers] = await Promise.all([
+      getCfAccessCredentials(),
+      getCfAccessHeaders(),
+    ]);
+    setCfConfigured(Boolean(creds));
+    setCfClientId(creds?.clientId ?? '');
+    setCfAccessHeaders(headers);
+  };
 
   const client = useMemo(
     () => new MobileBarAssistantClient({ baseUrl: apiUrl, token, barId: activeBarId }),
     [apiUrl, token, activeBarId]
   );
 
-  // Restore saved session from SecureStore
+  // Restore saved session & Cloudflare Access credentials from SecureStore
   useEffect(() => {
     (async () => {
       try {
@@ -86,6 +110,7 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
           SecureStore.getItemAsync(TOKEN_KEY),
           SecureStore.getItemAsync(URL_KEY),
           SecureStore.getItemAsync(BAR_ID_KEY),
+          refreshCfAccessState(),
         ]);
         if (savedUrl) setApiUrl(savedUrl);
         if (savedBarId) setActiveBarIdState(Number(savedBarId));
@@ -233,7 +258,38 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     if (!token) {
       throw new Error('Sign in under the Account tab to scan your shelf with Gemini AI.');
     }
-    return client.scanShelfFromPhotoUri(uri);
+    const previousShelfIds = new Set(
+      ingredients.filter((i) => i.in_bar_shelf).map((i) => i.id)
+    );
+    const res = await client.scanShelfFromPhotoUri(uri);
+    const matched = res.matched.map((m) => ({
+      ...m,
+      alreadyInShelf: previousShelfIds.has(m.id),
+    }));
+    const newlyDetectedIds = matched
+      .filter((m) => !m.alreadyInShelf)
+      .map((m) => m.id);
+
+    // Production barassistant/server:v6 ignores dry_run and auto-stocks matches;
+    // roll back newly stocked bottles immediately until the user confirms them.
+    if (newlyDetectedIds.length > 0) {
+      await client.batchRemoveFromBarShelf(activeBarId, newlyDetectedIds).catch(() => undefined);
+    }
+
+    return {
+      matched,
+      unmatched: res.unmatched,
+    };
+  };
+
+  const saveCfAccess = async (clientId: string, clientSecret: string) => {
+    await setCfAccessCredentials(clientId, clientSecret);
+    await refreshCfAccessState();
+  };
+
+  const removeCfAccess = async () => {
+    await clearCfAccessCredentials();
+    await refreshCfAccessState();
   };
 
   const addScannedBottlesToShelf = async (ingredientIds: number[]) => {
@@ -262,6 +318,11 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
         unit,
         isLoading,
         error,
+        cfConfigured,
+        cfClientId,
+        cfAccessHeaders,
+        saveCfAccessCredentials: saveCfAccess,
+        clearCfAccessCredentials: removeCfAccess,
         setUnit,
         setActiveBarId,
         signIn,

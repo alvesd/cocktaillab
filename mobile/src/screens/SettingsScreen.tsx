@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,14 +10,27 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Check, ExternalLink, LogOut, Server, ShieldCheck } from 'lucide-react-native';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  LogOut,
+  Server,
+  ShieldCheck,
+} from 'lucide-react-native';
+import { CfAccessFields } from '../components/CfAccessFields';
 import { useMobileBar } from '../context/MobileBarContext';
+import {
+  CfAccessBlockedError,
+  getCfAccessCredentials,
+} from '../services/cfAccess';
 import { theme } from '../theme';
 import type { UnitSystem } from '../types';
 
 const PRESET_URLS = [
-  { label: 'Home LAN (Recommended)', url: 'http://192.168.5.25:3100/api' },
-  { label: 'bar.alves.us', url: 'https://bar.alves.us/api' },
+  { label: 'bar.alves.us (Cloudflare Access)', url: 'https://bar.alves.us/api' },
+  { label: 'Home LAN', url: 'http://192.168.5.25:3100/api' },
 ];
 
 const UNITS: UnitSystem[] = ['oz', 'ml', 'cl'];
@@ -32,6 +45,10 @@ export function SettingsScreen() {
     unit,
     isLoading,
     error,
+    cfConfigured,
+    cfClientId: storedCfClientId,
+    saveCfAccessCredentials,
+    clearCfAccessCredentials,
     setUnit,
     setActiveBarId,
     signIn,
@@ -43,6 +60,49 @@ export function SettingsScreen() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const [showCfAccess, setShowCfAccess] = useState(false);
+  const [cfEditing, setCfEditing] = useState(false);
+  const [cfClientId, setCfClientId] = useState('');
+  const [cfClientSecret, setCfClientSecret] = useState('');
+  const [cfStatusMsg, setCfStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const creds = await getCfAccessCredentials();
+      if (!mounted) return;
+      if (creds) {
+        setCfClientId(creds.clientId);
+        setCfClientSecret(creds.clientSecret);
+        setShowCfAccess(true);
+      } else if (storedCfClientId) {
+        setCfClientId(storedCfClientId);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [storedCfClientId]);
+
+  const saveLoginCfAccess = async (): Promise<boolean> => {
+    const id = cfClientId.trim();
+    const secret = cfClientSecret.trim();
+    if (!id && !secret) {
+      await clearCfAccessCredentials();
+      return true;
+    }
+    if (!id || !secret) {
+      setShowCfAccess(true);
+      Alert.alert(
+        'Cloudflare Access',
+        'Enter both the Cloudflare Access client ID and client secret, or leave both blank.'
+      );
+      return false;
+    }
+    await saveCfAccessCredentials(id, secret);
+    return true;
+  };
+
   const handleSignIn = async () => {
     if (!email.trim() || !password) {
       Alert.alert('Missing Credentials', 'Enter your Bar Assistant email and password.');
@@ -50,9 +110,13 @@ export function SettingsScreen() {
     }
     setSubmitting(true);
     try {
+      if (!(await saveLoginCfAccess())) return;
       await signIn(serverUrl, email.trim(), password);
       setPassword('');
     } catch (err) {
+      if (err instanceof CfAccessBlockedError) {
+        setShowCfAccess(true);
+      }
       Alert.alert(
         'Sign-In Failed',
         err instanceof Error
@@ -64,37 +128,147 @@ export function SettingsScreen() {
     }
   };
 
+  const handleSaveSignedInCfAccess = async () => {
+    const id = cfClientId.trim();
+    let secret = cfClientSecret.trim();
+    if (!secret && cfConfigured) {
+      secret = (await getCfAccessCredentials())?.clientSecret ?? '';
+    }
+    if (!id || !secret) {
+      Alert.alert('Cloudflare Access', 'Enter both the client ID and client secret.');
+      return;
+    }
+    await saveCfAccessCredentials(id, secret);
+    setCfClientSecret('');
+    setCfEditing(false);
+    setCfStatusMsg('Cloudflare Access service token saved.');
+  };
+
+  const handleRemoveSignedInCfAccess = () => {
+    Alert.alert(
+      'Remove service token',
+      'Stop sending the Cloudflare Access service token?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            await clearCfAccessCredentials();
+            setCfClientId('');
+            setCfClientSecret('');
+            setCfEditing(false);
+            setCfStatusMsg('Cloudflare Access token removed.');
+          },
+        },
+      ]
+    );
+  };
+
+  const handleCancelSignedInCfAccess = async () => {
+    const creds = await getCfAccessCredentials();
+    setCfClientId(creds?.clientId ?? '');
+    setCfClientSecret('');
+    setCfEditing(false);
+  };
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.kicker}>COCKTAILLAB · CONNECTION</Text>
       <Text style={styles.title}>Account & Bar</Text>
 
       {isAuthenticated && user ? (
-        <View style={styles.card}>
-          <View style={styles.statusRow}>
-            <ShieldCheck size={20} color={theme.emerald} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>{user.name}</Text>
-              <Text style={styles.cardSub}>{user.email}</Text>
+        <>
+          <View style={styles.card}>
+            <View style={styles.statusRow}>
+              <ShieldCheck size={20} color={theme.emerald} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{user.name}</Text>
+                <Text style={styles.cardSub}>{user.email}</Text>
+              </View>
             </View>
-          </View>
-          <View style={styles.urlChip}>
-            <Server size={14} color={theme.gold} />
-            <Text style={styles.urlChipText} numberOfLines={1}>
-              {apiUrl}
-            </Text>
+            <View style={styles.urlChip}>
+              <Server size={14} color={theme.gold} />
+              <Text style={styles.urlChipText} numberOfLines={1}>
+                {apiUrl}
+              </Text>
+            </View>
+
+            <TouchableOpacity style={styles.signOutBtn} onPress={signOut}>
+              <LogOut size={16} color={theme.rose} />
+              <Text style={styles.signOutText}>Sign Out</Text>
+            </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.signOutBtn} onPress={signOut}>
-            <LogOut size={16} color={theme.rose} />
-            <Text style={styles.signOutText}>Sign Out</Text>
-          </TouchableOpacity>
-        </View>
+          <View style={styles.card}>
+            <View style={styles.cfHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sectionLabel}>CLOUDFLARE ACCESS</Text>
+                <Text style={styles.cardTitle}>Service Token</Text>
+                <Text style={styles.cardSub}>
+                  {cfConfigured
+                    ? `Configured (${storedCfClientId})`
+                    : 'Not configured — add if connecting through Zero Trust'}
+                </Text>
+              </View>
+              {!cfEditing && (
+                <TouchableOpacity
+                  style={styles.cfEditBtn}
+                  onPress={() => {
+                    setCfStatusMsg(null);
+                    setCfClientSecret('');
+                    setCfEditing(true);
+                  }}
+                >
+                  <Text style={styles.cfEditBtnText}>{cfConfigured ? 'Edit' : 'Add'}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {cfStatusMsg ? <Text style={styles.cfSavedMsg}>{cfStatusMsg}</Text> : null}
+
+            {cfEditing && (
+              <View style={styles.cfEditor}>
+                <CfAccessFields
+                  clientId={cfClientId}
+                  clientSecret={cfClientSecret}
+                  onChangeClientId={setCfClientId}
+                  onChangeClientSecret={setCfClientSecret}
+                  secretPlaceholder={
+                    cfConfigured ? 'Saved — leave blank to keep' : 'Service token client secret'
+                  }
+                />
+                <View style={styles.cfActionRow}>
+                  {cfConfigured && (
+                    <TouchableOpacity
+                      style={[styles.cfActionBtn, styles.cfDangerBtn]}
+                      onPress={handleRemoveSignedInCfAccess}
+                    >
+                      <Text style={styles.cfDangerText}>Remove</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.cfActionBtn, styles.cfCancelBtn]}
+                    onPress={() => void handleCancelSignedInCfAccess()}
+                  >
+                    <Text style={styles.cfCancelText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.cfActionBtn, styles.cfSaveBtn]}
+                    onPress={() => void handleSaveSignedInCfAccess()}
+                  >
+                    <Text style={styles.cfSaveText}>Save</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+        </>
       ) : (
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Connect to Bar Assistant</Text>
           <Text style={styles.cardSub}>
-            On home Wi-Fi, use the LAN endpoint to bypass Cloudflare Google OAuth.
+            Connect remotely via Cloudflare Access service token or directly on your home Wi-Fi.
           </Text>
 
           <View style={styles.presetRow}>
@@ -152,6 +326,32 @@ export function SettingsScreen() {
             placeholderTextColor={theme.subtle}
             style={styles.input}
           />
+
+          <TouchableOpacity
+            style={styles.cfToggleRow}
+            onPress={() => setShowCfAccess((v) => !v)}
+          >
+            {showCfAccess ? (
+              <ChevronDown size={15} color={theme.gold} />
+            ) : (
+              <ChevronRight size={15} color={theme.muted} />
+            )}
+            <Text style={styles.cfToggleText}>
+              Cloudflare Access service token
+              {cfClientId.trim() ? ' (configured)' : ' (optional)'}
+            </Text>
+          </TouchableOpacity>
+
+          {showCfAccess && (
+            <View style={styles.cfEditor}>
+              <CfAccessFields
+                clientId={cfClientId}
+                clientSecret={cfClientSecret}
+                onChangeClientId={setCfClientId}
+                onChangeClientSecret={setCfClientSecret}
+              />
+            </View>
+          )}
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
@@ -332,4 +532,75 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
   },
+  cfToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 6,
+    paddingBottom: 2,
+  },
+  cfToggleText: {
+    color: theme.goldLight,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cfHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  cfEditBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: theme.goldDim,
+    borderWidth: 1,
+    borderColor: theme.borderStrong,
+  },
+  cfEditBtnText: {
+    color: theme.goldLight,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  cfSavedMsg: {
+    color: theme.emerald,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  cfEditor: {
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: theme.border,
+    gap: 10,
+  },
+  cfActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+  },
+  cfActionBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  cfDangerBtn: {
+    borderColor: 'rgba(251, 113, 133, 0.35)',
+    backgroundColor: 'rgba(251, 113, 133, 0.08)',
+  },
+  cfDangerText: { color: theme.rose, fontSize: 13, fontWeight: '600' },
+  cfCancelBtn: {
+    borderColor: theme.border,
+    backgroundColor: theme.surfaceElevated,
+  },
+  cfCancelText: { color: theme.muted, fontSize: 13, fontWeight: '600' },
+  cfSaveBtn: {
+    borderColor: theme.gold,
+    backgroundColor: theme.gold,
+  },
+  cfSaveText: { color: theme.bg, fontSize: 13, fontWeight: '700' },
 });

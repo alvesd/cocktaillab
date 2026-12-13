@@ -40,11 +40,12 @@ export function ScannerScreen() {
   const processPhoto = async (uri: string) => {
     setCapturedUri(uri);
     setResult(null);
+    setSelectedIds([]);
     setScanning(true);
     try {
       const scanRes = await scanShelfPhoto(uri);
       setResult(scanRes);
-      setSelectedIds(scanRes.matched.map((m) => m.id));
+      setSelectedIds(scanRes.matched.filter((m) => !m.alreadyInShelf).map((m) => m.id));
     } catch (err) {
       Alert.alert(
         'Shelf Scan Failed',
@@ -145,20 +146,28 @@ export function ScannerScreen() {
     );
   }
 
+  const newMatches = result?.matched.filter((m) => !m.alreadyInShelf) ?? [];
+  const existingMatches = result?.matched.filter((m) => m.alreadyInShelf) ?? [];
+
+  const handleCancelScan = () => {
+    if (saving) return;
+    setCapturedUri(null);
+    setResult(null);
+    setSelectedIds([]);
+  };
+
   if (capturedUri) {
     return (
       <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
         <View style={styles.headerRow}>
           <View>
             <Text style={styles.kicker}>GEMINI VISION INVENTORY</Text>
-            <Text style={styles.title}>Scan Results</Text>
+            <Text style={styles.title}>Confirm Shelf Additions</Text>
           </View>
           <TouchableOpacity
             style={styles.iconPill}
-            onPress={() => {
-              setCapturedUri(null);
-              setResult(null);
-            }}
+            disabled={saving}
+            onPress={handleCancelScan}
           >
             <RefreshCw color={theme.goldLight} size={15} />
             <Text style={styles.iconPillText}>Retake</Text>
@@ -176,24 +185,43 @@ export function ScannerScreen() {
           </View>
         ) : result ? (
           <View style={styles.card}>
-            <View style={styles.sectionHeader}>
-              <Sparkles color={theme.gold} size={16} />
-              <Text style={styles.sectionTitle}>
-                Detected Bottles ({result.matched.length})
-              </Text>
+            <View style={styles.sectionHeaderRow}>
+              <View style={styles.sectionHeader}>
+                <Sparkles color={theme.gold} size={16} />
+                <Text style={styles.sectionTitle}>
+                  New Additions ({newMatches.length})
+                </Text>
+              </View>
+              {newMatches.length > 0 && (
+                <View style={styles.bulkActionRow}>
+                  <TouchableOpacity
+                    disabled={saving}
+                    onPress={() => setSelectedIds(newMatches.map((m) => m.id))}
+                  >
+                    <Text style={styles.bulkActionLink}>Select All</Text>
+                  </TouchableOpacity>
+                  <Text style={styles.bulkActionDot}>·</Text>
+                  <TouchableOpacity disabled={saving} onPress={() => setSelectedIds([])}>
+                    <Text style={styles.bulkActionMuted}>Clear</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
 
-            {result.matched.length === 0 ? (
+            {newMatches.length === 0 ? (
               <Text style={styles.emptyText}>
-                No catalog bottles matched this photo. Try a closer, well-lit shot of the labels.
+                {existingMatches.length > 0
+                  ? 'Every matched bottle from this photo is already in your shelf inventory.'
+                  : 'No catalog bottles matched this photo. Try a closer, well-lit shot of the labels.'}
               </Text>
             ) : (
               <>
-                {result.matched.map((item) => {
+                {newMatches.map((item) => {
                   const checked = selectedIds.includes(item.id);
                   return (
                     <TouchableOpacity
                       key={item.id}
+                      disabled={saving}
                       style={styles.matchRow}
                       onPress={() => toggleSelect(item.id)}
                     >
@@ -202,23 +230,28 @@ export function ScannerScreen() {
                       ) : (
                         <Circle color={theme.subtle} size={20} />
                       )}
-                      <Text style={styles.matchName}>{item.name}</Text>
+                      <Text style={[styles.matchName, { flex: 1 }]}>{item.name}</Text>
+                      <Text style={styles.willAddTag}>{checked ? 'Will Add' : 'Skip'}</Text>
                     </TouchableOpacity>
                   );
                 })}
-
-                <TouchableOpacity
-                  style={[styles.goldButton, { marginTop: 16, opacity: saving ? 0.6 : 1 }]}
-                  disabled={saving || selectedIds.length === 0}
-                  onPress={handleConfirmAdd}
-                >
-                  <Text style={styles.goldButtonText}>
-                    {saving
-                      ? 'Saving to Shelf…'
-                      : `Add ${selectedIds.length} Bottle${selectedIds.length === 1 ? '' : 's'} to ${activeBar.name}`}
-                  </Text>
-                </TouchableOpacity>
               </>
+            )}
+
+            {existingMatches.length > 0 && (
+              <View style={styles.existingBox}>
+                <Text style={styles.unmatchedLabel}>
+                  Already on Shelf ({existingMatches.length})
+                </Text>
+                <View style={styles.existingWrap}>
+                  {existingMatches.map((item) => (
+                    <View key={item.id} style={styles.existingPill}>
+                      <CheckCircle2 color={theme.emerald} size={13} />
+                      <Text style={styles.existingPillText}>{item.name}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
             )}
 
             {result.unmatched.length > 0 && (
@@ -227,6 +260,31 @@ export function ScannerScreen() {
                 <Text style={styles.unmatchedList}>{result.unmatched.join(' · ')}</Text>
               </View>
             )}
+
+            <View style={styles.confirmActionRow}>
+              <TouchableOpacity
+                style={[styles.secondaryButton, { justifyContent: 'center' }]}
+                disabled={saving}
+                onPress={handleCancelScan}
+              >
+                <Text style={styles.secondaryButtonText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.goldButton,
+                  { flex: 1, opacity: saving || selectedIds.length === 0 ? 0.55 : 1 },
+                ]}
+                disabled={saving || selectedIds.length === 0}
+                onPress={handleConfirmAdd}
+              >
+                <Text style={styles.goldButtonText}>
+                  {saving
+                    ? 'Saving…'
+                    : `Confirm & Add ${selectedIds.length} Bottle${selectedIds.length === 1 ? '' : 's'}`}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         ) : null}
       </ScrollView>
@@ -346,12 +404,25 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 12,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 12,
   },
+  bulkActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bulkActionLink: { color: theme.gold, fontSize: 12, fontWeight: '600' },
+  bulkActionDot: { color: theme.subtle, fontSize: 12 },
+  bulkActionMuted: { color: theme.muted, fontSize: 12, fontWeight: '600' },
   sectionTitle: { color: theme.goldLight, fontSize: 15, fontWeight: '700' },
   emptyText: { color: theme.muted, fontSize: 13, lineHeight: 19 },
   matchRow: {
@@ -363,6 +434,47 @@ const styles = StyleSheet.create({
     borderBottomColor: 'rgba(226, 184, 107, 0.1)',
   },
   matchName: { color: theme.cream, fontSize: 15, fontWeight: '500' },
+  willAddTag: {
+    color: theme.goldLight,
+    fontSize: 11,
+    fontWeight: '600',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.goldDim,
+  },
+  existingBox: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+  },
+  existingWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  existingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: theme.emeraldBg,
+    borderWidth: 1,
+    borderColor: 'rgba(52, 211, 153, 0.25)',
+  },
+  existingPillText: { color: theme.emerald, fontSize: 12, fontWeight: '600' },
+  confirmActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+  },
   unmatchedBox: {
     marginTop: 14,
     paddingTop: 12,
