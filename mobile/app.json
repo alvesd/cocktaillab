@@ -20,6 +20,10 @@
       "buildNumber": "1",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "NSLocalNetworkUsageDescription": "CocktailLab connects to your Bar Assistant server on your local Wi-Fi network.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
         "NSCameraUsageDescription": "CocktailLab uses the camera to photograph your liquor shelf and automatically add bottles to your bar inventory.",
         "NSPhotoLibraryUsageDescription": "CocktailLab accesses your photo library so you can select shelf photos to scan into your bar inventory."
       }
@@ -51,6 +55,7 @@
       ],
       "expo-secure-store",
       "./plugins/withAndroidArmAbis",
+      "./plugins/withAndroidLanCleartext",
       "./plugins/withIosMinDeploymentTarget"
     ],
     "extra": {

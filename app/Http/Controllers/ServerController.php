@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kami\Cocktail\Http\Controllers;
 
 use Throwable;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use OpenApi\Attributes as OAT;
 use Laravel\Scout\EngineManager;
@@ -58,6 +59,36 @@ class ServerController extends Controller
                 'is_ai_classification_enabled' => AiProviders::isEnabled(AiProviders::FEATURE_CLASSIFICATION),
             ]
         ]);
+    }
+
+    public function remoteConfig(Request $request): JsonResponse|Response
+    {
+        if ($request->headers->has('CF-Connecting-IP') || $request->headers->has('CF-Ray')) {
+            abort(403, 'Remote config provisioning is only available on the local network.');
+        }
+
+        $ip = $request->ip();
+        if (!is_string($ip) || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false) {
+            abort(403, 'Remote config provisioning is only available on the local network.');
+        }
+
+        /** @var array{remote_url?: mixed, cf_client_id?: mixed, cf_client_secret?: mixed} $cfg */
+        $cfg = config('bar-assistant.mobile_remote', []);
+        $remoteUrl = trim((string) ($cfg['remote_url'] ?? ''));
+
+        if ($remoteUrl === '') {
+            return response()->noContent();
+        }
+
+        return response()
+            ->json([
+                'data' => [
+                    'remote_url' => $remoteUrl,
+                    'cf_client_id' => trim((string) ($cfg['cf_client_id'] ?? '')),
+                    'cf_client_secret' => trim((string) ($cfg['cf_client_secret'] ?? '')),
+                ],
+            ])
+            ->header('Cache-Control', 'no-store');
     }
 
     public function openApi(): Response

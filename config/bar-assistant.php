@@ -115,4 +115,10 @@ return [
         'model_classification' => env('GEN_AI_CLASSIFICATION_MODEL', null),
         'timeout' => env('GEN_AI_TIMEOUT', 180),
     ],
+
+    'mobile_remote' => [
+        'remote_url' => env('MOBILE_REMOTE_URL', null),
+        'cf_client_id' => env('MOBILE_CF_ACCESS_CLIENT_ID', null),
+        'cf_client_secret' => env('MOBILE_CF_ACCESS_CLIENT_SECRET', null),
+    ],
 ];

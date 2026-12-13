@@ -105,6 +105,7 @@ Route::prefix('public')->group(function () {
 // Private API routes
 Route::middleware($apiMiddleware)->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout')->middleware(['ability:*']);
+    Route::get('/server/remote-config', [ServerController::class, 'remoteConfig'])->middleware(['ability:*']);
 
     Route::get('/profile', [ProfileController::class, 'show'])->middleware(['ability:*'])->name('profile.show');
     Route::post('/profile', [ProfileController::class, 'update'])->middleware(['ability:*']);

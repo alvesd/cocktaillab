@@ -2,6 +2,8 @@ import {
   CfAccessBlockedError,
   getCfAccessHeaders,
   isCfAccessLoginUrl,
+  normalizeApiUrl,
+  type RemoteServerConfig,
 } from '../services/cfAccess';
 import type {
   Bar,
@@ -13,16 +15,40 @@ import type {
   UserProfile,
 } from '../types';
 
+export type ConnectionTransport = 'lan' | 'remote';
+
 export interface MobileApiConfig {
-  baseUrl: string;
+  lanUrl: string;
+  remoteUrl: string;
   token: string | null;
   barId: number | null;
+  onTransportChange?: (transport: ConnectionTransport, baseUrl: string) => void;
 }
+
+const LAN_FAILOVER_TIMEOUT_MS = 2500;
+const LAN_COOLDOWN_MS = 30000;
+const REMOTE_CONFIG_TIMEOUT_MS = 3000;
 
 let onCfAccessBlockedCallback: (() => void) | null = null;
 
+class HttpStatusError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HttpStatusError';
+  }
+}
+
+interface CandidateEndpoint {
+  transport: ConnectionTransport;
+  baseUrl: string;
+  timeoutMs?: number;
+}
+
 export class MobileBarAssistantClient {
   private config: MobileApiConfig;
+  private activeTransport: ConnectionTransport;
+  private activeBaseUrl: string;
+  private lanFailedAt = 0;
 
   static onCfAccessBlocked(callback: (() => void) | null) {
     onCfAccessBlockedCallback = callback;
@@ -30,21 +56,84 @@ export class MobileBarAssistantClient {
 
   constructor(config: MobileApiConfig) {
     this.config = config;
+    this.activeTransport = config.lanUrl ? 'lan' : 'remote';
+    this.activeBaseUrl = config.lanUrl || config.remoteUrl || '';
   }
 
   updateConfig(partial: Partial<MobileApiConfig>) {
     this.config = { ...this.config, ...partial };
+    if (partial.lanUrl !== undefined) {
+      this.lanFailedAt = 0;
+    }
+    if (!this.activeBaseUrl) {
+      this.activeTransport = this.config.lanUrl ? 'lan' : 'remote';
+      this.activeBaseUrl = this.config.lanUrl || this.config.remoteUrl || '';
+    }
   }
 
-  private async request<T>(
+  resetLanCooldown() {
+    this.lanFailedAt = 0;
+  }
+
+  getActiveTransport(): { transport: ConnectionTransport; baseUrl: string } {
+    return { transport: this.activeTransport, baseUrl: this.activeBaseUrl };
+  }
+
+  private getCandidates(options: {
+    preferActiveTransport?: boolean;
+    timeoutMs?: number;
+  }): CandidateEndpoint[] {
+    const lan = this.config.lanUrl.trim().replace(/\/+$/, '');
+    const remote = this.config.remoteUrl.trim().replace(/\/+$/, '');
+    const lanInCooldown =
+      this.lanFailedAt > 0 && Date.now() - this.lanFailedAt < LAN_COOLDOWN_MS;
+
+    const endpoints: CandidateEndpoint[] = [];
+    const lanEntry: CandidateEndpoint | null = lan
+      ? {
+          transport: 'lan',
+          baseUrl: lan,
+          timeoutMs: options.timeoutMs ?? (remote ? LAN_FAILOVER_TIMEOUT_MS : undefined),
+        }
+      : null;
+    const remoteEntry: CandidateEndpoint | null = remote
+      ? {
+          transport: 'remote',
+          baseUrl: remote,
+          timeoutMs: options.timeoutMs,
+        }
+      : null;
+
+    if (options.preferActiveTransport && this.activeTransport === 'remote' && remoteEntry) {
+      endpoints.push(remoteEntry);
+      if (lanEntry) endpoints.push(lanEntry);
+      return endpoints;
+    }
+
+    if (lanEntry && (!lanInCooldown || !remoteEntry)) {
+      endpoints.push(lanEntry);
+      if (remoteEntry) endpoints.push(remoteEntry);
+      return endpoints;
+    }
+
+    if (remoteEntry) endpoints.push(remoteEntry);
+    if (lanEntry) endpoints.push(lanEntry);
+    return endpoints;
+  }
+
+  private async executeFetch<T>(
+    endpoint: CandidateEndpoint,
     path: string,
-    options: RequestInit & { includeBarHeader?: boolean } = {}
+    options: RequestInit & { includeBarHeader?: boolean }
   ): Promise<T> {
     const { includeBarHeader = true, headers: extraHeaders, ...rest } = options;
-    const base = this.config.baseUrl.replace(/\/+$/, '');
-    const url = `${base}${path.startsWith('/') ? path : `/${path}`}`;
+    const url = `${endpoint.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
 
-    const cfHeaders = await getCfAccessHeaders();
+    // Never send Cloudflare Access service tokens over LAN or plaintext http://
+    const shouldAttachCf =
+      endpoint.transport === 'remote' && endpoint.baseUrl.startsWith('https://');
+    const cfHeaders = shouldAttachCf ? await getCfAccessHeaders() : {};
+
     const headers: Record<string, string> = {
       Accept: 'application/json',
       ...cfHeaders,
@@ -61,7 +150,18 @@ export class MobileBarAssistantClient {
       headers['Bar-Assistant-Bar-Id'] = String(this.config.barId);
     }
 
-    const res = await fetch(url, { ...rest, headers });
+    const controller = new AbortController();
+    const timer =
+      endpoint.timeoutMs && endpoint.timeoutMs > 0
+        ? setTimeout(() => controller.abort(), endpoint.timeoutMs)
+        : null;
+
+    let res: Response;
+    try {
+      res = await fetch(url, { ...rest, headers, signal: controller.signal });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
 
     const wwwAuth = res.headers.get('www-authenticate')?.toLowerCase() ?? '';
     const location = res.headers.get('location');
@@ -83,14 +183,104 @@ export class MobileBarAssistantClient {
         onCfAccessBlockedCallback?.();
         throw new CfAccessBlockedError();
       }
-      throw new Error(`Unexpected HTML response from server (${res.status})`);
+      throw new HttpStatusError(`Unexpected HTML response from server (${res.status})`);
     }
 
     const json = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(json?.message || json?.error || `API Error (${res.status})`);
+      throw new HttpStatusError(json?.message || json?.error || `API Error (${res.status})`);
     }
     return (json?.data !== undefined ? json.data : json) as T;
+  }
+
+  private async request<T>(
+    path: string,
+    options: RequestInit & {
+      includeBarHeader?: boolean;
+      preferActiveTransport?: boolean;
+      timeoutMs?: number;
+    } = {}
+  ): Promise<T> {
+    const { preferActiveTransport, timeoutMs, ...fetchOptions } = options;
+    const candidates = this.getCandidates({ preferActiveTransport, timeoutMs });
+    if (candidates.length === 0) {
+      throw new Error('Configure a Local LAN API URL or Remote HTTPS URL in Account.');
+    }
+
+    let lastErr: unknown = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      try {
+        const result = await this.executeFetch<T>(candidate, path, fetchOptions);
+        if (candidate.transport === 'lan') {
+          this.lanFailedAt = 0;
+        }
+        const changed =
+          this.activeTransport !== candidate.transport ||
+          this.activeBaseUrl !== candidate.baseUrl;
+        this.activeTransport = candidate.transport;
+        this.activeBaseUrl = candidate.baseUrl;
+        if (changed) {
+          this.config.onTransportChange?.(candidate.transport, candidate.baseUrl);
+        }
+        return result;
+      } catch (err) {
+        // HTTP errors (401/422/etc.) and CF Access blocks must surface immediately without failing over.
+        if (err instanceof CfAccessBlockedError || err instanceof HttpStatusError) {
+          throw err;
+        }
+        lastErr = err;
+        if (candidate.transport === 'lan') {
+          this.lanFailedAt = Date.now();
+        }
+        if (i === candidates.length - 1) {
+          throw err;
+        }
+      }
+    }
+
+    throw lastErr instanceof Error ? lastErr : new Error('Unable to reach Bar Assistant API');
+  }
+
+  /**
+   * Fetches provisioned remote URL & optional Cloudflare Access token strictly over the LAN
+   * connection so away-from-home access is configured automatically after local sign-in.
+   */
+  async fetchRemoteConfigFromLan(): Promise<RemoteServerConfig | null> {
+    const lan = this.config.lanUrl.trim().replace(/\/+$/, '');
+    if (!lan || !this.config.token) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REMOTE_CONFIG_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${lan}/server/remote-config`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${this.config.token}`,
+        },
+        signal: controller.signal,
+      });
+
+      if (!res.ok || res.status === 204) return null;
+      const json = await res.json().catch(() => null);
+      const data = json?.data ?? json;
+      const rawRemoteUrl = typeof data?.remote_url === 'string' ? data.remote_url : '';
+      const remoteUrl = normalizeApiUrl(rawRemoteUrl);
+      if (!remoteUrl || !remoteUrl.startsWith('https://')) {
+        return null;
+      }
+      return {
+        remoteUrl,
+        cfClientId: typeof data?.cf_client_id === 'string' ? data.cf_client_id.trim() : '',
+        cfClientSecret:
+          typeof data?.cf_client_secret === 'string' ? data.cf_client_secret.trim() : '',
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async login(email: string, password: string): Promise<{ token: string }> {
@@ -178,6 +368,8 @@ export class MobileBarAssistantClient {
     }>('/generate/shelf-from-photo', {
       method: 'POST',
       body: formData,
+      preferActiveTransport: true,
+      timeoutMs: 60000,
     });
 
     const matched = raw?.stocked ?? raw?.matched ?? raw?.ingredients ?? [];
