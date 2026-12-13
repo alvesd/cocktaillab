@@ -54,7 +54,7 @@ interface BarContextValue {
   switchToDemoMode: () => void;
   refreshData: () => Promise<void>;
   scanShelfPhoto: (file: File) => Promise<ShelfPhotoResult>;
-  confirmScannedBottles: (ingredientIds: number[]) => Promise<void>;
+  confirmScannedBottles: (ingredientIds: number[], unmatchedNames?: string[]) => Promise<void>;
   createBar: (name: string, subtitle?: string) => Promise<void>;
   updateBar: (id: number, payload: { name: string; subtitle?: string; description?: string }) => Promise<void>;
   joinBarByCode: (inviteCode: string) => Promise<void>;
@@ -610,18 +610,55 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     return { matched, unmatched: [] };
   };
 
-  const confirmScannedBottles = async (ingredientIds: number[]) => {
-    if (ingredientIds.length === 0) return;
+  const confirmScannedBottles = async (
+    ingredientIds: number[],
+    unmatchedNames: string[] = []
+  ) => {
+    const seen = new Set<string>();
+    const cleanUnmatched: string[] = [];
+    for (const raw of unmatchedNames) {
+      const trimmed = raw.trim();
+      const key = trimmed.toLowerCase();
+      if (!trimmed || seen.has(key)) continue;
+      seen.add(key);
+      cleanUnmatched.push(trimmed);
+    }
+
+    if (ingredientIds.length === 0 && cleanUnmatched.length === 0) return;
+
     if (mode === 'live') {
-      await client.batchAddToBarShelf(activeBar.id, ingredientIds);
+      const createdIds: number[] = [];
+      for (const name of cleanUnmatched) {
+        const created = await client.createIngredient({ name });
+        createdIds.push(created.id);
+      }
+      const allIds = Array.from(new Set([...ingredientIds, ...createdIds]));
+      if (allIds.length > 0) {
+        await client.batchAddToBarShelf(activeBar.id, allIds);
+      }
       await loadLiveBarData(activeBar.id, client);
       return;
     }
 
     const idSet = new Set(ingredientIds);
-    setIngredients((prev) =>
-      prev.map((i) => (idSet.has(i.id) ? { ...i, in_bar_shelf: true } : i))
-    );
+    const createdDemo: Ingredient[] = cleanUnmatched.map((name, idx) => ({
+      id: Date.now() + idx,
+      slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      name,
+      strength: 0,
+      origin: 'AI Shelf Scan',
+      category: 'Spirits',
+      description: 'Added to your bar cellar from AI shelf scan.',
+      color: '#e2b86b',
+      cocktails_count: 0,
+      in_bar_shelf: true,
+      in_shopping_list: false,
+    }));
+
+    setIngredients((prev) => [
+      ...createdDemo,
+      ...prev.map((i) => (idSet.has(i.id) ? { ...i, in_bar_shelf: true } : i)),
+    ]);
   };
 
   const refreshData = async () => {

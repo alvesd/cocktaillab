@@ -8,6 +8,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
+    "test": "jest --watchAll=false",
+    "test:watch": "jest",
     "build:android": "eas build --platform android --profile production",
     "build:ios": "eas build --platform ios --profile production",
     "build:all": "eas build --platform all --profile production",
@@ -27,7 +29,12 @@
     "react-native-svg": "15.11.2"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^13.3.3",
+    "@types/jest": "^29.5.14",
     "@types/react": "~19.0.10",
+    "jest": "^29.7.0",
+    "jest-expo": "^53.0.10",
+    "react-test-renderer": "^19.0.0",
     "typescript": "~5.8.3"
   }
 }

@@ -90,7 +90,7 @@ interface MobileBarContextValue {
   toggleFavorite: (cocktailId: number) => Promise<void>;
   toggleIngredientInShelf: (ingredientId: number) => Promise<void>;
   scanShelfPhoto: (uri: string, meta?: PhotoUploadMeta) => Promise<ShelfPhotoResult>;
-  addScannedBottlesToShelf: (ingredientIds: number[]) => Promise<void>;
+  addScannedBottlesToShelf: (ingredientIds: number[], unmatchedNames?: string[]) => Promise<void>;
 }
 
 const MobileBarContext = createContext<MobileBarContextValue | null>(null);
@@ -524,9 +524,31 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     await refreshCfAccessState();
   };
 
-  const addScannedBottlesToShelf = async (ingredientIds: number[]) => {
-    if (!token || ingredientIds.length === 0) return;
-    await client.batchAddToBarShelf(activeBarId, ingredientIds);
+  const addScannedBottlesToShelf = async (
+    ingredientIds: number[],
+    unmatchedNames: string[] = []
+  ) => {
+    const seen = new Set<string>();
+    const cleanUnmatched: string[] = [];
+    for (const raw of unmatchedNames) {
+      const trimmed = raw.trim();
+      const key = trimmed.toLowerCase();
+      if (!trimmed || seen.has(key)) continue;
+      seen.add(key);
+      cleanUnmatched.push(trimmed);
+    }
+
+    if (!token || (ingredientIds.length === 0 && cleanUnmatched.length === 0)) return;
+
+    const createdIds: number[] = [];
+    for (const name of cleanUnmatched) {
+      const created = await client.createIngredient({ name });
+      createdIds.push(created.id);
+    }
+    const allIds = Array.from(new Set([...ingredientIds, ...createdIds]));
+    if (allIds.length > 0) {
+      await client.batchAddToBarShelf(activeBarId, allIds);
+    }
     await loadBarData(activeBarId, client);
   };
 

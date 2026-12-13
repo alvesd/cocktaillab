@@ -5,7 +5,7 @@ import type { ShelfPhotoResult } from '../types/barAssistant';
 
 interface UseShelfPhotoScannerOptions {
   scanShelfPhoto: (file: File) => Promise<ShelfPhotoResult>;
-  confirmScannedBottles: (ingredientIds: number[]) => Promise<void>;
+  confirmScannedBottles: (ingredientIds: number[], unmatchedNames?: string[]) => Promise<void>;
 }
 
 export function useShelfPhotoScanner({
@@ -59,17 +59,17 @@ export function useShelfPhotoScanner({
     setScanError(null);
   };
 
-  const handleConfirm = async (selectedIds: number[]) => {
-    if (selectedIds.length === 0) return;
+  const handleConfirm = async (selectedIds: number[], selectedUnmatched: string[] = []) => {
+    if (selectedIds.length === 0 && selectedUnmatched.length === 0) return;
     setSaving(true);
     setScanError(null);
     try {
-      await confirmScannedBottles(selectedIds);
+      await confirmScannedBottles(selectedIds, selectedUnmatched);
       const idSet = new Set(selectedIds);
       const confirmedNames = (scanResult?.matched ?? [])
         .filter((m) => idSet.has(m.id))
         .map((m) => m.name);
-      setAddedNames(confirmedNames);
+      setAddedNames([...confirmedNames, ...selectedUnmatched]);
       setModalOpen(false);
       setPhotoPreviewUrl(null);
       setScanResult(null);
@@ -103,7 +103,7 @@ interface ShelfScanConfirmModalProps {
   result: ShelfPhotoResult | null;
   barName: string;
   onClose: () => void;
-  onConfirm: (selectedIds: number[]) => Promise<void>;
+  onConfirm: (selectedIds: number[], selectedUnmatched: string[]) => Promise<void>;
 }
 
 export function ShelfScanConfirmModal({
@@ -118,21 +118,32 @@ export function ShelfScanConfirmModal({
   onConfirm,
 }: ShelfScanConfirmModalProps) {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectedUnmatched, setSelectedUnmatched] = useState<string[]>([]);
 
   useEffect(() => {
     if (!result) {
       setSelectedIds([]);
+      setSelectedUnmatched([]);
       return;
     }
     setSelectedIds(result.matched.filter((m) => !m.alreadyInShelf).map((m) => m.id));
+    setSelectedUnmatched([]);
   }, [result]);
 
   const newMatches = result?.matched.filter((m) => !m.alreadyInShelf) ?? [];
   const existingMatches = result?.matched.filter((m) => m.alreadyInShelf) ?? [];
+  const unmatchedLabels = result?.unmatched ?? [];
+  const totalSelected = selectedIds.length + selectedUnmatched.length;
 
   const toggleId = (id: number) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleUnmatched = (label: string) => {
+    setSelectedUnmatched((prev) =>
+      prev.includes(label) ? prev.filter((item) => item !== label) : [...prev, label]
     );
   };
 
@@ -255,10 +266,59 @@ export function ShelfScanConfirmModal({
               </div>
             )}
 
-            {result.unmatched.length > 0 && (
-              <div className="rounded-xl border border-white/10 bg-[#141418] p-3 text-xs">
-                <div className="font-semibold text-[#9b9186]">Unmatched Labels</div>
-                <p className="mt-1 text-[#b5aba0]">{result.unmatched.join(' · ')}</p>
+            {unmatchedLabels.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-semibold tracking-wider text-[#9b9186] uppercase">
+                    Unmatched Labels ({unmatchedLabels.length})
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setSelectedUnmatched([...unmatchedLabels])}
+                      className="text-[#e2b86b] hover:underline disabled:opacity-50"
+                    >
+                      Create All
+                    </button>
+                    <span className="text-[#6e665d]">·</span>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setSelectedUnmatched([])}
+                      className="text-[#b5aba0] hover:underline disabled:opacity-50"
+                    >
+                      Skip All
+                    </button>
+                  </div>
+                </div>
+                <ul className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#141418]">
+                  {unmatchedLabels.map((label) => {
+                    const checked = selectedUnmatched.includes(label);
+                    return (
+                      <li key={label}>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => toggleUnmatched(label)}
+                          className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-xs transition hover:bg-white/5 disabled:opacity-60"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            {checked ? (
+                              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                            ) : (
+                              <Circle className="h-4 w-4 shrink-0 text-[#8b8177]" />
+                            )}
+                            <span className="font-medium text-[#f4efe6]">{label}</span>
+                          </span>
+                          <span className="rounded-full border border-[#e2b86b]/25 bg-[#e2b86b]/10 px-2 py-0.5 text-[10px] font-medium text-[#f3d79e]">
+                            {checked ? 'Create & Add' : 'Skip'}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
           </>
@@ -275,14 +335,14 @@ export function ShelfScanConfirmModal({
           </button>
           <button
             type="button"
-            disabled={scanning || saving || selectedIds.length === 0}
-            onClick={() => void onConfirm(selectedIds)}
+            disabled={scanning || saving || totalSelected === 0}
+            onClick={() => void onConfirm(selectedIds, selectedUnmatched)}
             className="btn-gold inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs disabled:opacity-50"
           >
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {saving
               ? 'Updating Shelf…'
-              : `Confirm & Add ${selectedIds.length} Bottle${selectedIds.length === 1 ? '' : 's'}`}
+              : `Confirm & Add ${totalSelected} Bottle${totalSelected === 1 ? '' : 's'}`}
           </button>
         </div>
       </div>
