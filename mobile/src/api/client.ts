@@ -17,6 +17,23 @@ import type {
 
 export type ConnectionTransport = 'lan' | 'remote';
 
+export type RemoteConfigFetchResult =
+  | { status: 'ok'; config: RemoteServerConfig }
+  | {
+      status:
+        | 'no_lan_url'
+        | 'not_authenticated'
+        | 'not_found'
+        | 'not_configured'
+        | 'forbidden'
+        | 'unauthorized'
+        | 'http_error'
+        | 'invalid_payload'
+        | 'network_error';
+      httpStatus?: number;
+      detail: string;
+    };
+
 export interface MobileApiConfig {
   lanUrl: string;
   remoteUrl: string;
@@ -246,9 +263,20 @@ export class MobileBarAssistantClient {
    * Fetches provisioned remote URL & optional Cloudflare Access token strictly over the LAN
    * connection so away-from-home access is configured automatically after local sign-in.
    */
-  async fetchRemoteConfigFromLan(): Promise<RemoteServerConfig | null> {
+  async fetchRemoteConfigFromLan(): Promise<RemoteConfigFetchResult> {
     const lan = this.config.lanUrl.trim().replace(/\/+$/, '');
-    if (!lan || !this.config.token) return null;
+    if (!lan) {
+      return {
+        status: 'no_lan_url',
+        detail: 'Add a Local LAN API URL first to sync remote config.',
+      };
+    }
+    if (!this.config.token) {
+      return {
+        status: 'not_authenticated',
+        detail: 'Sign in first so the app can authenticate on your LAN.',
+      };
+    }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REMOTE_CONFIG_TIMEOUT_MS);
@@ -262,22 +290,81 @@ export class MobileBarAssistantClient {
         signal: controller.signal,
       });
 
-      if (!res.ok || res.status === 204) return null;
+      if (res.status === 404) {
+        return {
+          status: 'not_found',
+          httpStatus: 404,
+          detail: `Server at ${lan} returned 404 — redeploy cocktaillab-frontend (or API) with /api/server/remote-config enabled.`,
+        };
+      }
+      if (res.status === 204) {
+        return {
+          status: 'not_configured',
+          httpStatus: 204,
+          detail: `Reached ${lan} on LAN, but remote config is not set on the server yet.`,
+        };
+      }
+      if (res.status === 403) {
+        return {
+          status: 'forbidden',
+          httpStatus: 403,
+          detail: `Server at ${lan} returned 403 Forbidden (check /etc/nginx/mobile-remote-config.json permissions or direct LAN access).`,
+        };
+      }
+      if (res.status === 401) {
+        return {
+          status: 'unauthorized',
+          httpStatus: 401,
+          detail: `Server at ${lan} returned 401 Unauthorized — sign out and sign in again.`,
+        };
+      }
+      if (!res.ok) {
+        return {
+          status: 'http_error',
+          httpStatus: res.status,
+          detail: `Server at ${lan} returned HTTP ${res.status}.`,
+        };
+      }
+
       const json = await res.json().catch(() => null);
       const data = json?.data ?? json;
       const rawRemoteUrl = typeof data?.remote_url === 'string' ? data.remote_url : '';
       const remoteUrl = normalizeApiUrl(rawRemoteUrl);
       if (!remoteUrl || !remoteUrl.startsWith('https://')) {
-        return null;
+        return {
+          status: 'invalid_payload',
+          detail: 'Server returned invalid remote_url (must be https://...).',
+        };
       }
+
+      const rawClientId =
+        typeof data?.cf_client_id === 'string'
+          ? data.cf_client_id
+          : typeof data?.cf_access_client_id === 'string'
+            ? data.cf_access_client_id
+            : '';
+      const rawClientSecret =
+        typeof data?.cf_client_secret === 'string'
+          ? data.cf_client_secret
+          : typeof data?.cf_access_client_secret === 'string'
+            ? data.cf_access_client_secret
+            : '';
+
       return {
-        remoteUrl,
-        cfClientId: typeof data?.cf_client_id === 'string' ? data.cf_client_id.trim() : '',
-        cfClientSecret:
-          typeof data?.cf_client_secret === 'string' ? data.cf_client_secret.trim() : '',
+        status: 'ok',
+        config: {
+          remoteUrl,
+          cfClientId: rawClientId.trim(),
+          cfClientSecret: rawClientSecret.trim(),
+        },
       };
-    } catch {
-      return null;
+    } catch (err) {
+      const errName =
+        err instanceof Error ? err.name || err.message : 'NetworkError';
+      return {
+        status: 'network_error',
+        detail: `Could not reach ${lan} on LAN (${errName}). Check home Wi-Fi and iOS Local Network permission.`,
+      };
     } finally {
       clearTimeout(timer);
     }

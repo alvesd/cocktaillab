@@ -65,6 +65,8 @@ services:
       - no-new-privileges:true
     volumes:
       - /opt/cocktaillab/certs:/etc/nginx/certs:ro
+      # Optional: auto-provision remote URL & Cloudflare Access token to mobile apps on LAN
+      # - /opt/cocktaillab/mobile-remote-config.json:/etc/nginx/mobile-remote-config.json:ro
     ports:
       - "3100:8080"
       - "3443:8443"

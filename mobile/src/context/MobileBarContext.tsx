@@ -12,6 +12,7 @@ import * as SecureStore from 'expo-secure-store';
 import {
   MobileBarAssistantClient,
   type ConnectionTransport,
+  type RemoteConfigFetchResult,
 } from '../api/client';
 import {
   clearCfAccessCredentials,
@@ -155,27 +156,33 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     async (
       activeClient: MobileBarAssistantClient,
       force = false
-    ): Promise<boolean> => {
+    ): Promise<RemoteConfigFetchResult> => {
       if (!force && activeClient.getActiveTransport().transport !== 'lan') {
-        return false;
+        return {
+          status: 'network_error',
+          detail: 'Remote config sync is only available over your local Wi-Fi network.',
+        };
       }
-      const cfg = await activeClient.fetchRemoteConfigFromLan();
-      if (!cfg) return false;
+      const res = await activeClient.fetchRemoteConfigFromLan();
+      if (res.status !== 'ok') return res;
 
-      await SecureStore.setItemAsync(REMOTE_URL_KEY, cfg.remoteUrl).catch(() => undefined);
-      setRemoteUrl(cfg.remoteUrl);
-      activeClient.updateConfig({ remoteUrl: cfg.remoteUrl });
+      const { config } = res;
+      await SecureStore.setItemAsync(REMOTE_URL_KEY, config.remoteUrl).catch(
+        () => undefined
+      );
+      setRemoteUrl(config.remoteUrl);
+      activeClient.updateConfig({ remoteUrl: config.remoteUrl });
 
-      if (cfg.cfClientId && cfg.cfClientSecret) {
-        await setCfAccessCredentials(cfg.cfClientId, cfg.cfClientSecret);
+      if (config.cfClientId && config.cfClientSecret) {
+        await setCfAccessCredentials(config.cfClientId, config.cfClientSecret);
         await refreshCfAccessState();
         setRemoteSyncNotice(
-          `Synced remote access & Cloudflare token from LAN (${cfg.remoteUrl})`
+          `Synced remote access & Cloudflare token from LAN (${config.remoteUrl})`
         );
       } else {
-        setRemoteSyncNotice(`Synced remote URL from LAN (${cfg.remoteUrl})`);
+        setRemoteSyncNotice(`Synced remote URL from LAN (${config.remoteUrl})`);
       }
-      return true;
+      return res;
     },
     [refreshCfAccessState]
   );
@@ -412,17 +419,18 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
       };
     }
     client.resetLanCooldown();
-    const ok = await provisionRemoteConfigFromLan(client, true);
-    if (ok) {
+    const res = await provisionRemoteConfigFromLan(client, true);
+    if (res.status === 'ok') {
       return {
         synced: true,
-        message: 'Remote URL & Cloudflare Access config synced from LAN.',
+        message: res.config.cfClientId
+          ? `Synced remote access & Cloudflare token (${res.config.remoteUrl}).`
+          : `Synced remote URL (${res.config.remoteUrl}).`,
       };
     }
     return {
       synced: false,
-      message:
-        'Could not fetch remote config from LAN. Ensure you are on home Wi-Fi and /api/server/remote-config is enabled on the server.',
+      message: res.detail,
     };
   };
 

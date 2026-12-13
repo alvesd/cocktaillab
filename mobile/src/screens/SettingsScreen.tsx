@@ -74,6 +74,7 @@ export function SettingsScreen() {
   const [cfClientSecret, setCfClientSecret] = useState('');
   const [syncingLan, setSyncingLan] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusIsError, setStatusIsError] = useState(false);
 
   useEffect(() => {
     setLanInput(lanUrl || '');
@@ -174,6 +175,7 @@ export function SettingsScreen() {
       }
       setCfClientSecret('');
       setEditingRemote(false);
+      setStatusIsError(false);
       setStatusMsg('Connection & remote access settings saved.');
     } catch (err) {
       Alert.alert(
@@ -197,6 +199,7 @@ export function SettingsScreen() {
             setCfClientId('');
             setCfClientSecret('');
             setEditingRemote(false);
+            setStatusIsError(false);
             setStatusMsg('Cloudflare Access token removed.');
           },
         },
@@ -215,9 +218,11 @@ export function SettingsScreen() {
 
   const handleManualSyncLan = async () => {
     setSyncingLan(true);
+    setStatusIsError(false);
     setStatusMsg(null);
     try {
       const res = await syncRemoteConfigFromLan();
+      setStatusIsError(!res.synced);
       setStatusMsg(res.message);
     } finally {
       setSyncingLan(false);
@@ -304,6 +309,7 @@ export function SettingsScreen() {
                 <TouchableOpacity
                   style={styles.cfEditBtn}
                   onPress={() => {
+                    setStatusIsError(false);
                     setStatusMsg(null);
                     setLanInput(lanUrl || '');
                     setRemoteInput(remoteUrl || '');
@@ -333,7 +339,11 @@ export function SettingsScreen() {
               </TouchableOpacity>
             ) : null}
 
-            {statusMsg ? <Text style={styles.cfSavedMsg}>{statusMsg}</Text> : null}
+            {statusMsg ? (
+              <Text style={statusIsError ? styles.errorText : styles.cfSavedMsg}>
+                {statusMsg}
+              </Text>
+            ) : null}
 
             {editingRemote && (
               <View style={styles.cfEditor}>
