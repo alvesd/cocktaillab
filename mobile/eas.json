@@ -27,6 +27,7 @@
       },
       "ios": {
         "simulator": false,
+        "image": "latest",
         "autoIncrement": true
       }
     }
@@ -35,6 +36,9 @@
     "production": {
       "android": {
         "track": "internal"
+      },
+      "ios": {
+        "ascAppId": "6846775985"
       }
     }
   }
