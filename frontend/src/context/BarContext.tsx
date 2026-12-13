@@ -47,6 +47,8 @@ interface BarContextValue {
   toggleFavorite: (cocktailId: number) => Promise<void>;
   toggleIngredientInShelf: (ingredientId: number) => Promise<void>;
   toggleIngredientInShoppingList: (ingredientId: number) => Promise<void>;
+  markIngredientAllOut: (ingredientId: number) => Promise<void>;
+  deleteIngredient: (ingredientId: number) => Promise<void>;
   rateCocktail: (cocktailId: number, rating: number) => Promise<void>;
   connectLiveServer: (serverUrl: string, email: string, password: string) => Promise<void>;
   switchToDemoMode: () => void;
@@ -496,6 +498,54 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         setError(err instanceof Error ? err.message : 'Failed to update shopping list');
       }
     }
+  };
+
+  const markIngredientAllOut = async (ingredientId: number) => {
+    const target = ingredients.find((i) => i.id === ingredientId);
+    if (!target) return;
+
+    const priorShelf = target.in_bar_shelf;
+    const priorShopping = target.in_shopping_list;
+
+    setIngredients((prev) =>
+      prev.map((i) =>
+        i.id === ingredientId
+          ? { ...i, in_bar_shelf: false, in_shopping_list: true }
+          : i
+      )
+    );
+
+    if (mode === 'live') {
+      try {
+        await client.batchRemoveFromBarShelf(activeBar.id, [ingredientId]);
+        if (user && !priorShopping) {
+          await client.batchAddShoppingList(user.id, [ingredientId]);
+        }
+        await loadLiveBarData(activeBar.id, client);
+      } catch (err) {
+        setIngredients((prev) =>
+          prev.map((i) =>
+            i.id === ingredientId
+              ? { ...i, in_bar_shelf: priorShelf, in_shopping_list: priorShopping }
+              : i
+          )
+        );
+        const msg = err instanceof Error ? err.message : 'Failed to mark bottle as all out';
+        setError(msg);
+        throw err;
+      }
+    }
+  };
+
+  const deleteIngredient = async (ingredientId: number) => {
+    if (mode === 'live') {
+      await client.deleteIngredient(ingredientId);
+      setIngredients((prev) => prev.filter((i) => i.id !== ingredientId));
+      await loadLiveBarData(activeBar.id, client);
+      return;
+    }
+
+    setIngredients((prev) => prev.filter((i) => i.id !== ingredientId));
   };
 
   const rateCocktail = async (cocktailId: number, rating: number) => {
@@ -1106,6 +1156,8 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         toggleFavorite,
         toggleIngredientInShelf,
         toggleIngredientInShoppingList,
+        markIngredientAllOut,
+        deleteIngredient,
         rateCocktail,
         connectLiveServer,
         switchToDemoMode,

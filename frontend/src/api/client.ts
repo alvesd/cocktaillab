@@ -374,4 +374,8 @@ export class BarAssistantClient {
       body: JSON.stringify(payload),
     });
   }
+
+  async deleteIngredient(id: number): Promise<void> {
+    await this.request(`/ingredients/${id}`, { method: 'DELETE' });
+  }
 }
