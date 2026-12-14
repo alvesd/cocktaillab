@@ -13,6 +13,7 @@ import {
   ShelfScanConfirmModal,
   useShelfPhotoScanner,
 } from '../components/ShelfScanConfirmModal';
+import { toSameOriginImageUrl } from '../utils/imageUrl';
 import type { Cocktail } from '../types/barAssistant';
 import type { NavTab } from '../components/Navbar';
 
@@ -165,7 +166,7 @@ export function LoungeDashboard({ onSelectCocktail, onNavigate }: LoungeDashboar
           <div className="grid gap-4 sm:grid-cols-3">
             {menu.categories.slice(0, 3).map((cat, idx) => {
               const cover =
-                cat.items[0]?.image ||
+                toSameOriginImageUrl(cat.items[0]?.image) ||
                 'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=800&q=80';
               const sparklinePaths = [
                 'M 2 18 Q 18 6, 34 14 T 66 8 T 98 12',
@@ -313,7 +314,7 @@ export function LoungeDashboard({ onSelectCocktail, onNavigate }: LoungeDashboar
                       <div className="flex items-center gap-3">
                         <img
                           src={
-                            c.images?.[0]?.url ||
+                            toSameOriginImageUrl(c.images?.[0]?.url) ||
                             'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=200&q=70'
                           }
                           alt={c.name}

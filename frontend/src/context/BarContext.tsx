@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { BarAssistantClient } from '../api/client';
+import { toSameOriginImageUrl } from '../utils/imageUrl';
 import {
   DEMO_BARS,
   DEMO_COCKTAILS,
@@ -167,7 +168,7 @@ function mapPrivateMenuToMenuPublic(
           slug: matched?.slug ?? null,
           public_id: matched?.public_id ?? null,
           description: item.description ?? matched?.description ?? null,
-          image: matched?.images?.[0]?.url ?? null,
+          image: toSameOriginImageUrl(matched?.images?.[0]?.url),
           is_bar_inventory_aware: item.is_bar_inventory_aware,
           tags: matched?.tags?.slice(0, 3).map((t) => t.name) ?? [],
           abv: matched?.abv ?? null,
@@ -1094,7 +1095,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
               description:
                 cocktail.ingredients?.map((i) => i.ingredient.name).join(', ') ||
                 cocktail.description,
-              image: cocktail.images?.[0]?.url ?? null,
+              image: toSameOriginImageUrl(cocktail.images?.[0]?.url),
               is_bar_inventory_aware: false,
               tags: cocktail.tags?.slice(0, 3).map((t) => t.name) ?? [],
               abv: cocktail.abv,
