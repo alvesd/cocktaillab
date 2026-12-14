@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { BarProvider } from '../context/BarContext';
+import { useBar, BarProvider } from '../context/BarContext';
 import { ShelfView } from './ShelfView';
 
 function renderShelfWithProvider() {
@@ -188,6 +188,9 @@ describe('ShelfView & BarProvider', () => {
           { status: 200 }
         );
       }
+      if (url.includes('/collections?include=cocktails')) {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
       if (url.endsWith('/generate/shelf-from-photo')) {
         return new Response(
           JSON.stringify({
@@ -308,5 +311,109 @@ describe('ShelfView & BarProvider', () => {
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await screen.findByText(/Deleted Green Chartreuse from available ingredients\./i);
     expect(calls.some((c) => c.url.endsWith('/ingredients/102') && c.method === 'DELETE')).toBe(true);
+  });
+
+  it('never leaks demo bars, ingredients, or collections in an empty live bar', async () => {
+    localStorage.setItem(
+      'cocktaillab_session_v1',
+      JSON.stringify({
+        mode: 'live',
+        apiUrl: '/api',
+        token: 'live-token',
+        barId: 2,
+        unit: 'oz',
+      })
+    );
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/profile')) {
+          return new Response(
+            JSON.stringify({ data: { id: 9, name: 'Darrin', email: 'darrin@example.com' } }),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith('/bars')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 2,
+                  slug: 'gramercy-speak-easy',
+                  name: 'Gramercy Speak Easy',
+                  subtitle: null,
+                  description: null,
+                  invite_code: null,
+                  status: 'active',
+                  is_public: false,
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/stats/totals')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                total_cocktails: 0,
+                total_ingredients: 0,
+                total_favorited_cocktails: 0,
+                total_shelf_cocktails: 0,
+                total_bar_shelf_ingredients: 0,
+                total_bar_shelf_cocktails: 0,
+                total_collections: 0,
+                total_bar_members: 1,
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        if (
+          url.includes('/cocktails?') ||
+          url.includes('/ingredients?') ||
+          url.includes('/recommend') ||
+          url.includes('/collections?include=cocktails')
+        ) {
+          return new Response(JSON.stringify({ data: [] }), { status: 200 });
+        }
+        if (url.endsWith('/menu')) {
+          return new Response(
+            JSON.stringify({ data: { is_enabled: false, updated_at: null, categories: [] } }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    function LiveProbe() {
+      const { activeBar, collections } = useBar();
+      return (
+        <div>
+          <span data-testid="live-bar-name">{activeBar.name}</span>
+          <span data-testid="live-collections">{JSON.stringify(collections)}</span>
+        </div>
+      );
+    }
+
+    render(
+      <BarProvider>
+        <LiveProbe />
+        <ShelfView />
+      </BarProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('live-bar-name')).toHaveTextContent('Gramercy Speak Easy');
+    });
+
+    expect(screen.getByTestId('live-collections')).toHaveTextContent('[]');
+    expect(screen.queryByText("Darrin's Speakeasy Lounge")).not.toBeInTheDocument();
+    expect(screen.queryByText('Bourbon Whiskey')).not.toBeInTheDocument();
+    expect(screen.queryByText('Prohibition Legends')).not.toBeInTheDocument();
+    expect(screen.getByText('All Ingredients (0)')).toBeInTheDocument();
   });
 });
