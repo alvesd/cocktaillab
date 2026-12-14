@@ -10,6 +10,7 @@ import {
   Star,
 } from 'lucide-react';
 import { useBar } from '../context/BarContext';
+import { toSameOriginImageUrl } from '../utils/imageUrl';
 import type { Cocktail } from '../types/barAssistant';
 
 interface CocktailsViewProps {
@@ -169,7 +170,7 @@ export function CocktailsView({
                   >
                     <img
                       src={
-                        cocktail.images?.[0]?.url ||
+                        toSameOriginImageUrl(cocktail.images?.[0]?.url) ||
                         'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=800&q=80'
                       }
                       alt={cocktail.name}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FolderHeart, Globe, Lock, Plus, Trash2 } from 'lucide-react';
 import { useBar } from '../context/BarContext';
+import { toSameOriginImageUrl } from '../utils/imageUrl';
 import type { Cocktail } from '../types/barAssistant';
 
 interface CollectionsViewProps {
@@ -202,7 +203,7 @@ export function CollectionsView({ onSelectCocktail }: CollectionsViewProps) {
                           >
                             <img
                               src={
-                                cocktail.images?.[0]?.url ||
+                                toSameOriginImageUrl(cocktail.images?.[0]?.url) ||
                                 'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=200&q=70'
                               }
                               alt={cocktail.name}

@@ -14,6 +14,7 @@ import {
 import { ModalDialog } from './ModalDialog';
 import { useBar } from '../context/BarContext';
 import { formatAmount } from '../data/demoData';
+import { toSameOriginImageUrl } from '../utils/imageUrl';
 import type { Cocktail } from '../types/barAssistant';
 
 interface CocktailDetailModalProps {
@@ -45,7 +46,7 @@ export function CocktailDetailModal({ cocktail, onClose, onEdit }: CocktailDetai
   }
 
   const imageUrl =
-    cocktail.images?.[0]?.url ||
+    toSameOriginImageUrl(cocktail.images?.[0]?.url) ||
     'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=900&q=80';
 
   const notes = savedNotes[cocktail.id] ?? [];

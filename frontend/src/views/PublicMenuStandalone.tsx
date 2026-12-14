@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { ModalDialog } from '../components/ModalDialog';
 import { formatAmount } from '../data/demoData';
+import { toSameOriginImageUrl } from '../utils/imageUrl';
 import type { MenuPublic, UnitSystem } from '../types/barAssistant';
 
 interface PublicBarSummary {
@@ -42,24 +43,6 @@ interface PublicCocktailDetail {
     note: string | null;
     substitutes?: Array<{ name: string; amount: number | null; units: string | null }>;
   }>;
-}
-
-function toSameOriginPath(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url, window.location.origin);
-    if (
-      parsed.pathname.startsWith('/api/images/') ||
-      parsed.pathname.startsWith('/uploads/') ||
-      parsed.pathname.startsWith('/catalog/') ||
-      parsed.pathname.startsWith('/storage/')
-    ) {
-      return `${parsed.pathname}${parsed.search}`;
-    }
-    return url;
-  } catch {
-    return url;
-  }
 }
 
 function getInitialBarSlug(): string {
@@ -254,7 +237,9 @@ export function PublicMenuStandalone() {
   }, [categories, activeCategory, search]);
 
   const detailImageUrl =
-    toSameOriginPath(cocktailDetail?.images?.[0]?.url) || fallbackPreview?.image || null;
+    toSameOriginImageUrl(cocktailDetail?.images?.[0]?.url) ||
+    toSameOriginImageUrl(fallbackPreview?.image) ||
+    null;
 
   return (
     <div className="min-h-dvh px-4 py-8 sm:px-6 sm:py-12">
@@ -424,7 +409,7 @@ export function PublicMenuStandalone() {
 
                     <div className="grid gap-4 sm:grid-cols-2">
                       {category.items.map((item) => {
-                        const imgSrc = toSameOriginPath(item.image);
+                        const imgSrc = toSameOriginImageUrl(item.image);
                         return (
                           <button
                             key={`${category.name}-${item.name}-${item.sort}`}
