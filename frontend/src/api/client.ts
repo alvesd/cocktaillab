@@ -28,6 +28,25 @@ export class BarAssistantError extends Error {
   }
 }
 
+type RawCollection = Omit<Collection, 'cocktails'> & {
+  cocktails?: Array<number | { id: number }>;
+};
+
+function normalizeCollection(raw: RawCollection): Collection {
+  const ids = Array.isArray(raw.cocktails)
+    ? raw.cocktails
+        .map((c) => (typeof c === 'number' ? c : c?.id))
+        .filter((id): id is number => typeof id === 'number' && Number.isFinite(id))
+    : [];
+  return {
+    id: raw.id,
+    name: raw.name,
+    description: raw.description ?? null,
+    is_bar_shared: Boolean(raw.is_bar_shared),
+    cocktails: ids,
+  };
+}
+
 export class BarAssistantClient {
   private config: ApiConfig;
 
@@ -337,7 +356,8 @@ export class BarAssistantClient {
   }
 
   async getCollections(): Promise<Collection[]> {
-    return this.request('/collections?include=cocktails');
+    const rows = await this.request<RawCollection[]>('/collections?include=cocktails');
+    return Array.isArray(rows) ? rows.map(normalizeCollection) : [];
   }
 
   async createCollection(payload: {
@@ -346,10 +366,11 @@ export class BarAssistantClient {
     is_bar_shared?: boolean;
     cocktails?: number[];
   }): Promise<Collection> {
-    return this.request('/collections', {
+    const created = await this.request<RawCollection>('/collections', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    return normalizeCollection(created);
   }
 
   async syncCollectionCocktails(collectionId: number, cocktailIds: number[]): Promise<void> {

@@ -78,6 +78,17 @@ const BarContext = createContext<BarContextValue | null>(null);
 
 const STORAGE_KEY = 'cocktaillab_session_v1';
 
+const LIVE_PLACEHOLDER_BAR: Bar = {
+  id: 0,
+  slug: '',
+  name: 'Loading Bar…',
+  subtitle: null,
+  description: null,
+  invite_code: null,
+  status: 'active',
+  is_public: false,
+};
+
 interface StoredSession {
   mode: 'demo' | 'live';
   apiUrl: string;
@@ -222,25 +233,32 @@ function buildUpdateMenuPayload(
 
 export function BarProvider({ children }: { children: React.ReactNode }) {
   const initial = useMemo(() => loadSession(), []);
+  const isInitialDemo = initial.mode === 'demo';
 
   const [mode, setMode] = useState<'demo' | 'live'>(initial.mode);
   const [apiUrl, setApiUrl] = useState<string>(initial.apiUrl);
   const [token, setToken] = useState<string | null>(initial.token);
   const [user, setUser] = useState<UserProfile | null>(
-    initial.mode === 'demo' ? { id: 1, name: 'Darrin', email: 'host@cocktaillab.local' } : null
+    isInitialDemo ? { id: 1, name: 'Darrin', email: 'host@cocktaillab.local' } : null
   );
-  const [bars, setBars] = useState<Bar[]>(DEMO_BARS);
+  const [bars, setBars] = useState<Bar[]>(isInitialDemo ? DEMO_BARS : []);
   const [activeBarId, setActiveBarIdState] = useState<number>(initial.barId ?? 1);
   const [unit, setUnitState] = useState<UnitSystem>(initial.unit);
 
-  const [cocktails, setCocktails] = useState<Cocktail[]>(DEMO_COCKTAILS);
-  const [ingredients, setIngredients] = useState<Ingredient[]>(DEMO_INGREDIENTS);
-  const [collections, setCollections] = useState<Collection[]>(DEMO_COLLECTIONS);
-  const [recommendedIngredients, setRecommendedIngredients] = useState<RecommendedIngredient[]>(
-    DEMO_RECOMMENDED_INGREDIENTS
+  const [cocktails, setCocktails] = useState<Cocktail[]>(isInitialDemo ? DEMO_COCKTAILS : []);
+  const [ingredients, setIngredients] = useState<Ingredient[]>(
+    isInitialDemo ? DEMO_INGREDIENTS : []
   );
-  const [menu, setMenu] = useState<MenuPublic>(DEMO_MENU);
-  const [menuEnabled, setMenuEnabled] = useState<boolean>(true);
+  const [collections, setCollections] = useState<Collection[]>(
+    isInitialDemo ? DEMO_COLLECTIONS : []
+  );
+  const [recommendedIngredients, setRecommendedIngredients] = useState<RecommendedIngredient[]>(
+    isInitialDemo ? DEMO_RECOMMENDED_INGREDIENTS : []
+  );
+  const [menu, setMenu] = useState<MenuPublic>(() =>
+    isInitialDemo ? DEMO_MENU : createEmptyMenuForBar(LIVE_PLACEHOLDER_BAR, false)
+  );
+  const [menuEnabled, setMenuEnabled] = useState<boolean>(isInitialDemo);
   const [menuSaving, setMenuSaving] = useState<boolean>(false);
   const [liveStats, setLiveStats] = useState<BarTotalStats | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -284,8 +302,11 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
   }, [mode, cocktails, ingredients]);
 
   const activeBar = useMemo(
-    () => bars.find((b) => b.id === activeBarId) ?? bars[0] ?? DEMO_BARS[0],
-    [bars, activeBarId]
+    () =>
+      bars.find((b) => b.id === activeBarId) ??
+      bars[0] ??
+      (mode === 'demo' ? DEMO_BARS[0] : LIVE_PLACEHOLDER_BAR),
+    [bars, activeBarId, mode]
   );
 
   const stats: BarTotalStats = useMemo(() => {
@@ -303,11 +324,11 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
       total_shelf_cocktails: makeableCount,
       total_bar_shelf_ingredients: shelfBottles,
       total_bar_shelf_cocktails: makeableCount,
-      total_collections: 4,
-      total_bar_members: 2,
+      total_collections: mode === 'demo' ? 4 : collections.length,
+      total_bar_members: mode === 'demo' ? 2 : 0,
       avg_pour_cost: Math.round(avgCost * 100) / 100,
     };
-  }, [mode, liveStats, ingredients, computedCocktails]);
+  }, [mode, liveStats, ingredients, computedCocktails, collections.length]);
 
   const dynamicRecommendations = useMemo(() => {
     if (mode === 'live') return recommendedIngredients;
@@ -326,21 +347,23 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
       targetBarOverride ?? bars.find((b) => b.id === barIdToLoad) ?? activeBar;
     try {
       activeClient.updateConfig({ barId: barIdToLoad });
-      const [statsRes, cocktailsRes, ingredientsRes, recRes, menuRes] = await Promise.allSettled([
-        activeClient.getBarStats(barIdToLoad),
-        activeClient.getCocktails({ perPage: 80 }),
-        activeClient.getIngredients(150),
-        activeClient.getRecommendedBarIngredients(barIdToLoad),
-        activeClient.getMenu(),
-      ]);
+      const [statsRes, cocktailsRes, ingredientsRes, recRes, menuRes, collectionsRes] =
+        await Promise.allSettled([
+          activeClient.getBarStats(barIdToLoad),
+          activeClient.getCocktails({ perPage: 80 }),
+          activeClient.getIngredients(150),
+          activeClient.getRecommendedBarIngredients(barIdToLoad),
+          activeClient.getMenu(),
+          activeClient.getCollections(),
+        ]);
 
-      const loadedCocktails =
-        cocktailsRes.status === 'fulfilled' ? cocktailsRes.value : cocktails;
+      const loadedCocktails = cocktailsRes.status === 'fulfilled' ? cocktailsRes.value : [];
 
-      if (statsRes.status === 'fulfilled') setLiveStats(statsRes.value);
-      if (cocktailsRes.status === 'fulfilled') setCocktails(cocktailsRes.value);
-      if (ingredientsRes.status === 'fulfilled') setIngredients(ingredientsRes.value);
-      if (recRes.status === 'fulfilled') setRecommendedIngredients(recRes.value);
+      setLiveStats(statsRes.status === 'fulfilled' ? statsRes.value : null);
+      setCocktails(loadedCocktails);
+      setIngredients(ingredientsRes.status === 'fulfilled' ? ingredientsRes.value : []);
+      setRecommendedIngredients(recRes.status === 'fulfilled' ? recRes.value : []);
+      setCollections(collectionsRes.status === 'fulfilled' ? collectionsRes.value : []);
 
       if (menuRes.status === 'fulfilled') {
         setMenuEnabled(menuRes.value.is_enabled);
@@ -404,10 +427,21 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
       setToken(auth.token);
       setUser(profile);
       setMode('live');
+      setCocktails([]);
+      setIngredients([]);
+      setCollections([]);
+      setRecommendedIngredients([]);
+      setLiveStats(null);
       if (barList.length > 0) {
         setBars(barList);
         setActiveBarIdState(barList[0].id);
+        setMenu(createEmptyMenuForBar(barList[0], false));
+        setMenuEnabled(false);
         await loadLiveBarData(barList[0].id, tempClient, barList[0]);
+      } else {
+        setBars([]);
+        setMenu(createEmptyMenuForBar(LIVE_PLACEHOLDER_BAR, false));
+        setMenuEnabled(false);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed';
@@ -427,6 +461,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     setActiveBarIdState(DEMO_BARS[0].id);
     setCocktails(DEMO_COCKTAILS);
     setIngredients(DEMO_INGREDIENTS);
+    setCollections(DEMO_COLLECTIONS);
     setRecommendedIngredients(DEMO_RECOMMENDED_INGREDIENTS);
     setMenu(DEMO_MENU);
     setMenuEnabled(true);

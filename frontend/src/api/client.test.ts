@@ -204,4 +204,61 @@ describe('BarAssistantClient', () => {
       expect((err as BarAssistantError).message).toBe('Bar Assistant API error (502)');
     }
   });
+
+  it('normalizes CocktailResource objects into numeric IDs in getCollections and createCollection', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              id: 7,
+              name: 'House Favorites',
+              description: null,
+              is_bar_shared: true,
+              cocktails: [
+                { id: 5, name: 'Negroni' },
+                { id: 9, name: 'Sazerac' },
+              ],
+            },
+          ],
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: {
+            id: 8,
+            name: 'Empty Flight',
+            description: 'Tasting flight',
+            is_bar_shared: false,
+            cocktails: [],
+          },
+        })
+      );
+
+    const client = new BarAssistantClient({
+      baseUrl: '/api',
+      token: 'tok-123',
+      barId: 2,
+    });
+
+    await expect(client.getCollections()).resolves.toEqual([
+      {
+        id: 7,
+        name: 'House Favorites',
+        description: null,
+        is_bar_shared: true,
+        cocktails: [5, 9],
+      },
+    ]);
+
+    await expect(
+      client.createCollection({ name: 'Empty Flight', description: 'Tasting flight' })
+    ).resolves.toEqual({
+      id: 8,
+      name: 'Empty Flight',
+      description: 'Tasting flight',
+      is_bar_shared: false,
+      cocktails: [],
+    });
+  });
 });
