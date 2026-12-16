@@ -16,3 +16,6 @@ build/
 *.apk
 .env
 .env.local
+credentials/
+credentials.json
+play-service-account.json

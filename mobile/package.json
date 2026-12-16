@@ -10,11 +10,13 @@
     "typecheck": "tsc --noEmit",
     "test": "jest --watchAll=false",
     "test:watch": "jest",
-    "build:android": "eas build --platform android --profile production",
-    "build:ios": "eas build --platform ios --profile production",
-    "build:all": "eas build --platform all --profile production",
-    "submit:ios": "eas submit --platform ios --latest",
-    "submit:android": "eas submit --platform android --latest"
+    "build:android": "bash ./scripts/build-local.sh android",
+    "build:ios": "bash ./scripts/build-local.sh ios",
+    "build:all": "npm run build:android && npm run build:ios",
+    "build:android:cloud": "EAS_SKIP_AUTO_FINGERPRINT=1 eas build --platform android --profile production",
+    "build:ios:cloud": "EAS_SKIP_AUTO_FINGERPRINT=1 eas build --platform ios --profile production",
+    "submit:ios": "bash ./scripts/submit-ios-altool.sh",
+    "submit:android": "bash ./scripts/submit-android-play.sh"
   },
   "dependencies": {
     "expo": "~53.0.0",
