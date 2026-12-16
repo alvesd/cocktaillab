@@ -14,7 +14,7 @@ if [ ! -s "$AAB_PATH" ]; then
   exit 1
 fi
 
-if ! unzip -l "$AAB_PATH" | grep -q 'BundleConfig\.pb'; then
+if ! unzip -l "$AAB_PATH" BundleConfig.pb >/dev/null 2>&1; then
   echo "ERROR: $AAB_PATH does not appear to be a valid AAB (missing BundleConfig.pb)" >&2
   exit 1
 fi
