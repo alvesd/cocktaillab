@@ -30,7 +30,7 @@ while IFS= read -r f; do
   case "$base" in
     .env.example|*.example|*.example.json)
       continue ;;
-    .env|.env.*|mobile-remote-config.json|key.properties|*.jks|*.keystore|*.p12|*.p8|*.mobileprovision|asc.env|*.pem|*.key|*.aab|*.ipa)
+    .env|.env.*|mobile-remote-config.json|credentials.json|play-service-account.json|key.properties|*.jks|*.keystore|*.p12|*.p8|*.mobileprovision|asc.env|*.pem|*.key|*.aab|*.ipa)
       problems+=("staged sensitive file: $f") ;;
   esac
 done < <(git diff --cached --name-only)

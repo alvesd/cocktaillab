@@ -75,8 +75,8 @@ echo "develop=$DEVELOP_SHA master=$MASTER_SHA"
 ## Phase 2 — Parallel Workers
 
 - **Agent 1 (`Web Frontend ProdPush Agent`):** Follow `.agents/skills/prodpush/SKILL.md` Steps 3–5 using `master` (`$MASTER_SHA`): ensure `192.168.5.25` has `>= 1.0G` free (safe journal/apt/dangling-image cleanup only), stream `git archive master frontend`, build & push `alvesd/cocktaillab-frontend:latest`, pull & `--force-recreate cocktaillab-frontend`, and run HTTP/digest checks. Report `RepoDigests`, `df -h /`, and HTTP check outputs.
-- **Agent 2 (`Android MobilePush Agent`):** Follow `.agents/skills/mobilepush/SKILL.md` Step 3 from `mobile/`: run `EAS_SKIP_AUTO_FINGERPRINT=1 eas build --platform android --profile production --non-interactive`, download `.aab` to gitignored `mobile/cocktaillab-release.aab`, and submit to Google Play Internal Testing (`4973827416803808558`). Report `versionCode`, EAS build ID, and submission status.
-- **Agent 3 (`iOS MobilePush Agent`):** Follow `.agents/skills/mobilepush/SKILL.md` Step 2 from `mobile/`: run `EAS_SKIP_AUTO_FINGERPRINT=1 eas build --platform ios --profile production --non-interactive` and `EAS_SKIP_AUTO_FINGERPRINT=1 eas submit --platform ios --latest --non-interactive` (`ascAppId: 6846775985`). Report iOS `buildNumber`, EAS build ID, and TestFlight submission status.
+- **Agent 2 (`Android MobilePush Agent`):** Follow `.agents/skills/mobilepush/SKILL.md` Step 3 from `mobile/`: run `npm run build:android` (`eas build --local` producing `mobile/cocktaillab-release.aab`, zero cloud queue) and `npm run submit:android` (`fastlane supply` or AAB validation for `4973827416803808558`). Report `versionCode`, `.aab` size, and submission status.
+- **Agent 3 (`iOS MobilePush Agent`):** Follow `.agents/skills/mobilepush/SKILL.md` Step 2 from `mobile/`: run `npm run build:ios` (`eas build --local` producing `mobile/cocktaillab-ios.ipa`, zero cloud queue) and `npm run submit:ios` (direct `xcrun altool` upload to TestFlight `6846775985`). Report iOS `buildNumber`, `.ipa` path, and `altool` upload status.
 
 Wait reactively (stop calling tools) until all three workers report back.
 

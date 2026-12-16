@@ -19,7 +19,7 @@ Because `alvesd/cocktaillab` is a **public** repository, `.gitignore` rules alon
 1. **Sensitive staged filenames:**
    - `.env`, `.env.*` (allows `.env.example` / `*.example`)
    - `mobile-remote-config.json` (allows `mobile-remote-config.example.json`)
-   - `key.properties`, `*.jks`, `*.keystore`, `*.p12`, `*.p8`, `*.mobileprovision`, `asc.env`, `*.pem`, `*.key`, `*.aab`, `*.ipa`
+   - `credentials.json`, `play-service-account.json`, `key.properties`, `*.jks`, `*.keystore`, `*.p12`, `*.p8`, `*.mobileprovision`, `asc.env`, `*.pem`, `*.key`, `*.aab`, `*.ipa`
 2. **Sensitive staged content in added diff lines (`+`):**
    - Google / Gemini API keys (`AIza[0-9A-Za-z_-]{35}`, `AQ\.[A-Za-z0-9_-]{30,}`)
    - Cloudflare Access service token secrets (`cfast_[A-Za-z0-9]{16,}`) and non-mock 32-hex `.access` client IDs
