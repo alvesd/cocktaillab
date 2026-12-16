@@ -87,8 +87,15 @@ export class BarAssistantClient {
     const payload = await response.json().catch(() => null);
 
     if (!response.ok) {
+      const firstValidationError =
+        payload?.errors && typeof payload.errors === 'object'
+          ? Object.values(payload.errors)
+              .flat()
+              .find((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+          : undefined;
       const msg =
         payload?.message ||
+        firstValidationError ||
         payload?.error ||
         `Bar Assistant API error (${response.status})`;
       throw new BarAssistantError(msg, response.status);
@@ -119,6 +126,26 @@ export class BarAssistantClient {
 
   async getProfile(): Promise<UserProfile> {
     return this.request('/profile', { includeBarHeader: false });
+  }
+
+  async updateProfile(payload: { name: string; email: string }): Promise<void> {
+    await this.request('/profile', {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async changePassword(payload: {
+    current_password: string;
+    new_password: string;
+    new_password_confirmation: string;
+  }): Promise<void> {
+    await this.request('/profile/change-password', {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify(payload),
+    });
   }
 
   async getBars(): Promise<Bar[]> {

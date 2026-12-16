@@ -8,13 +8,14 @@ import {
   Plus,
   QrCode,
   Server,
+  Settings,
   Sparkles,
   Wine,
 } from 'lucide-react';
 import { useBar } from '../context/BarContext';
 import type { UnitSystem } from '../types/barAssistant';
 
-export type NavTab = 'lounge' | 'cocktails' | 'shelf' | 'collections' | 'menu' | 'lab';
+export type NavTab = 'lounge' | 'cocktails' | 'shelf' | 'collections' | 'menu' | 'lab' | 'settings';
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -31,6 +32,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof LayoutDashboard
   { id: 'collections', label: 'Collections', icon: FolderHeart },
   { id: 'menu', label: 'Menu', icon: QrCode },
   { id: 'lab', label: 'Lab', icon: FlaskConical },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export function Navbar({
