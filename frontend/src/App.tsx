@@ -7,6 +7,7 @@ import { ShelfView } from './views/ShelfView';
 import { CollectionsView } from './views/CollectionsView';
 import { GuestMenuView } from './views/GuestMenuView';
 import { MixologyLabView } from './views/MixologyLabView';
+import { SettingsView } from './views/SettingsView';
 import { CocktailDetailModal } from './components/CocktailDetailModal';
 import { CocktailEditorModal } from './components/CocktailEditorModal';
 import { ImportRecipeModal } from './components/ImportRecipeModal';
@@ -78,6 +79,9 @@ function AppShell() {
           <GuestMenuView onSelectCocktail={(c) => setSelectedCocktailId(c.id)} />
         )}
         {activeTab === 'lab' && <MixologyLabView />}
+        {activeTab === 'settings' && (
+          <SettingsView onOpenServerModal={() => setServerModalOpen(true)} />
+        )}
       </main>
 
       <CocktailDetailModal

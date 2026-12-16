@@ -52,6 +52,8 @@ interface BarContextValue {
   deleteIngredient: (ingredientId: number) => Promise<void>;
   rateCocktail: (cocktailId: number, rating: number) => Promise<void>;
   connectLiveServer: (serverUrl: string, email: string, password: string) => Promise<void>;
+  updateProfile: (payload: { name: string; email: string }) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   switchToDemoMode: () => void;
   refreshData: () => Promise<void>;
   scanShelfPhoto: (file: File) => Promise<ShelfPhotoResult>;
@@ -450,6 +452,54 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
       throw err;
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const updateProfile = async (payload: { name: string; email: string }) => {
+    if (mode !== 'live' || !token) {
+      throw new Error('Sign in to your live Bar Assistant server to update your account.');
+    }
+    const trimmedName = payload.name.trim();
+    const trimmedEmail = payload.email.trim();
+    await client.updateProfile({ name: trimmedName, email: trimmedEmail });
+    try {
+      const refreshed = await client.getProfile();
+      setUser(refreshed);
+    } catch {
+      setUser((prev) => ({
+        id: prev?.id ?? 0,
+        name: trimmedName,
+        email: trimmedEmail,
+      }));
+    }
+  };
+
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    if (mode !== 'live' || !token) {
+      throw new Error('Sign in to your live Bar Assistant server to change your password.');
+    }
+    await client.changePassword({
+      current_password: currentPassword,
+      new_password: newPassword,
+      new_password_confirmation: newPassword,
+    });
+
+    const loginEmail = user?.email?.trim();
+    if (loginEmail) {
+      try {
+        const tempClient = new BarAssistantClient({
+          baseUrl: apiUrl,
+          token: null,
+          barId: null,
+        });
+        const auth = await tempClient.login(loginEmail, newPassword);
+        setToken(auth.token);
+      } catch {
+        setToken(null);
+        throw new Error(
+          'Your password was changed, but automatic sign-in failed. Please sign back in with your new password.'
+        );
+      }
     }
   };
 
@@ -1233,6 +1283,8 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         deleteIngredient,
         rateCocktail,
         connectLiveServer,
+        updateProfile,
+        changePassword,
         switchToDemoMode,
         refreshData,
         scanShelfPhoto,
