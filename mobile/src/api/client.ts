@@ -50,11 +50,18 @@ export interface MobileApiConfig {
 const LAN_FAILOVER_TIMEOUT_MS = 2500;
 const LAN_COOLDOWN_MS = 30000;
 const REMOTE_CONFIG_TIMEOUT_MS = 3000;
+const PASSWORD_CHANGE_TIMEOUT_MS = 15000;
 
 let onCfAccessBlockedCallback: (() => void) | null = null;
 
-class HttpStatusError extends Error {
-  constructor(message: string) {
+export class HttpStatusError extends Error {
+  constructor(
+    message: string,
+    /** HTTP status code, when the error came from a server response. */
+    readonly status?: number,
+    /** Server-provided message without the `HTTP <status>:` prefix. */
+    readonly detail?: string
+  ) {
     super(message);
     this.name = 'HttpStatusError';
   }
@@ -240,7 +247,9 @@ export class MobileBarAssistantClient {
         (typeof json?.message === 'string' ? json.message.trim() : '') ||
         (typeof json?.error === 'string' ? json.error.trim() : '');
       throw new HttpStatusError(
-        rawMsg ? `HTTP ${res.status}: ${rawMsg}` : `API Error (${res.status})`
+        rawMsg ? `HTTP ${res.status}: ${rawMsg}` : `API Error (${res.status})`,
+        res.status,
+        rawMsg || undefined
       );
     }
     return (json?.data !== undefined ? json.data : json) as T;
@@ -420,6 +429,30 @@ export class MobileBarAssistantClient {
 
   async getProfile(): Promise<UserProfile> {
     return this.request('/profile', { includeBarHeader: false });
+  }
+
+  async updateProfile(payload: { name: string; email: string }): Promise<void> {
+    await this.request('/profile', {
+      method: 'POST',
+      includeBarHeader: false,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async changePassword(payload: {
+    current_password: string;
+    new_password: string;
+    new_password_confirmation: string;
+  }): Promise<void> {
+    // A successful change revokes the token, so a slow LAN response must not be
+    // cut short and replayed over the remote URL, where it would fail with 401.
+    await this.request('/profile/change-password', {
+      method: 'POST',
+      includeBarHeader: false,
+      preferActiveTransport: true,
+      timeoutMs: PASSWORD_CHANGE_TIMEOUT_MS,
+      body: JSON.stringify(payload),
+    });
   }
 
   async getBars(): Promise<Bar[]> {

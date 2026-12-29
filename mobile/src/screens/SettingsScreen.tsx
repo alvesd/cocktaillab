@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Wifi,
 } from 'lucide-react-native';
+import { AccountEditor } from '../components/AccountEditor';
 import { CfAccessFields } from '../components/CfAccessFields';
 import { DEFAULT_LAN_URL, useMobileBar } from '../context/MobileBarContext';
 import {
@@ -230,7 +231,12 @@ export function SettingsScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
       <Text style={styles.kicker}>COCKTAILLAB · CONNECTION</Text>
       <Text style={styles.title}>Account & Bar</Text>
 
@@ -285,6 +291,8 @@ export function SettingsScreen() {
               <Text style={styles.signOutText}>Sign Out</Text>
             </TouchableOpacity>
           </View>
+
+          <AccountEditor />
 
           <View style={styles.card}>
             <View style={styles.cfHeaderRow}>

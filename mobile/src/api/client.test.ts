@@ -398,4 +398,76 @@ describe('MobileBarAssistantClient', () => {
     expect(init.headers['Bar-Assistant-Bar-Id']).toBe('2');
     expect(init.body).toBe(JSON.stringify({ name: 'Forthave Red' }));
   });
+
+  it('posts profile and password changes without the bar header and exposes error status and detail', async () => {
+    const client = new MobileBarAssistantClient({
+      lanUrl: 'http://192.168.5.25:3100/api',
+      remoteUrl: 'https://bar.alves.us/api',
+      token: 'tok-1',
+      barId: 2,
+    });
+
+    fetchMock.mockResolvedValue(makeResponse({ status: 204 }));
+    await client.updateProfile({ name: 'Darrin', email: 'd@example.com' });
+    const passwords = {
+      current_password: 'old-secret',
+      new_password: 'new-secret',
+      new_password_confirmation: 'new-secret',
+    };
+    await client.changePassword(passwords);
+
+    const [[profileUrl, profileInit], [passwordUrl, passwordInit]] = fetchMock.mock.calls;
+    expect(profileUrl).toBe('http://192.168.5.25:3100/api/profile');
+    expect(profileInit.method).toBe('POST');
+    expect(profileInit.headers['Bar-Assistant-Bar-Id']).toBeUndefined();
+    expect(JSON.parse(profileInit.body)).toEqual({ name: 'Darrin', email: 'd@example.com' });
+    expect(passwordUrl).toBe('http://192.168.5.25:3100/api/profile/change-password');
+    expect(passwordInit.method).toBe('POST');
+    expect(passwordInit.headers['Bar-Assistant-Bar-Id']).toBeUndefined();
+    expect(JSON.parse(passwordInit.body)).toEqual(passwords);
+
+    fetchMock.mockResolvedValue(
+      makeResponse({
+        ok: false,
+        status: 422,
+        jsonData: { errors: { email: ['The email has already been taken.'] } },
+      })
+    );
+    await expect(
+      client.updateProfile({ name: 'Darrin', email: 'taken@example.com' })
+    ).rejects.toMatchObject({
+      status: 422,
+      detail: 'The email has already been taken.',
+      message: 'HTTP 422: The email has already been taken.',
+    });
+  });
+
+  it('does not replay a slow LAN password change over the remote URL', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(
+        (_url: string, init: RequestInit) =>
+          new Promise((resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+            setTimeout(() => resolve(makeResponse({ status: 204 })), 5000);
+          })
+      );
+      const client = new MobileBarAssistantClient({
+        lanUrl: 'http://192.168.5.25:3100/api',
+        remoteUrl: 'https://bar.alves.us/api',
+        token: 'tok-1',
+        barId: 2,
+      });
+      const change = client.changePassword({
+        current_password: 'old-secret',
+        new_password: 'new-secret',
+        new_password_confirmation: 'new-secret',
+      });
+      await jest.advanceTimersByTimeAsync(5000);
+      await change;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

@@ -86,6 +86,8 @@ interface MobileBarContextValue {
     password: string
   ) => Promise<void>;
   signOut: () => Promise<void>;
+  updateProfile: (payload: { name: string; email: string }) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   refresh: () => Promise<void>;
   toggleFavorite: (cocktailId: number) => Promise<void>;
   toggleIngredientInShelf: (ingredientId: number) => Promise<void>;
@@ -385,6 +387,48 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     setRecommended([]);
   };
 
+  const updateProfile = async (payload: { name: string; email: string }) => {
+    if (!token) {
+      throw new Error('Sign in to your Bar Assistant server to update your account.');
+    }
+    const name = payload.name.trim();
+    const email = payload.email.trim();
+    await client.updateProfile({ name, email });
+    try {
+      setUser(await client.getProfile());
+    } catch {
+      setUser((prev) => ({ id: prev?.id ?? 0, name, email }));
+    }
+  };
+
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const loginEmail = user?.email?.trim();
+    if (!token || !loginEmail) {
+      throw new Error('Sign in to your Bar Assistant server to change your password.');
+    }
+    await client.changePassword({
+      current_password: currentPassword,
+      new_password: newPassword,
+      new_password_confirmation: newPassword,
+    });
+
+    // The server revokes every token on a password change, so sign back in right away.
+    client.updateConfig({ token: null });
+    try {
+      const auth = await client.login(loginEmail, newPassword);
+      client.updateConfig({ token: auth.token });
+      await SecureStore.setItemAsync(TOKEN_KEY, auth.token).catch(() => undefined);
+      setToken(auth.token);
+    } catch {
+      const message =
+        'Your password was changed, but automatic sign-in failed. Please sign back in with your new password.';
+      await signOut();
+      // The account form unmounts on sign-out; the sign-in card shows this instead.
+      setError(message);
+      throw new Error(message);
+    }
+  };
+
   const updateConnectionUrls = async (nextLanInput: string, nextRemoteInput: string) => {
     const nextLan = normalizeApiUrl(nextLanInput);
     const nextRemote = normalizeApiUrl(nextRemoteInput);
@@ -603,6 +647,8 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
         setActiveBarId,
         signIn,
         signOut,
+        updateProfile,
+        changePassword,
         refresh,
         toggleFavorite,
         toggleIngredientInShelf,

@@ -229,4 +229,95 @@ describe('MobileBarContext', () => {
     expect(mockSecureStoreMap.has('cocktaillab_mobile_token')).toBe(false);
     expect(mockSecureStoreMap.get('cf_access_client_id')).toBe('cf-id-sync');
   });
+
+  describe('account editing', () => {
+    const signedIn = async () => {
+      const { result } = renderHook(() => useMobileBar(), { wrapper });
+      await act(async () => {
+        await result.current.signIn(
+          'http://192.168.5.25:3100/api',
+          '',
+          'd@example.com',
+          'old-secret'
+        );
+      });
+      return result;
+    };
+
+    /** Overrides the default server for one path; everything else keeps working. */
+    const respond = (path: string, method: string, reply: () => Response) => {
+      const fallback = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).endsWith(path) && (init?.method ?? 'GET') === method
+          ? reply()
+          : fallback(input, init)
+      );
+    };
+
+    it('saves a trimmed profile and shows the refreshed user', async () => {
+      const result = await signedIn();
+      respond('/profile', 'POST', () => makeJsonResponse(null, 204));
+      respond('/profile', 'GET', () =>
+        makeJsonResponse({ data: { id: 1, name: 'New Name', email: 'new@example.com' } })
+      );
+
+      await act(async () => {
+        await result.current.updateProfile({ name: ' New Name ', email: ' new@example.com ' });
+      });
+
+      const call = fetchMock.mock.calls.find(
+        ([u, init]) => String(u).endsWith('/profile') && init?.method === 'POST'
+      );
+      expect(JSON.parse(call![1].body)).toEqual({ name: 'New Name', email: 'new@example.com' });
+      expect(result.current.user).toEqual({ id: 1, name: 'New Name', email: 'new@example.com' });
+    });
+
+    it('swaps in a fresh token after a password change', async () => {
+      const result = await signedIn();
+      respond('/profile/change-password', 'POST', () => makeJsonResponse(null, 204));
+      respond('/auth/login', 'POST', () => makeJsonResponse({ data: { token: 'fresh-tok' } }));
+
+      await act(async () => {
+        await result.current.changePassword('old-secret', 'new-secret');
+      });
+
+      const logins = fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/login'));
+      expect(JSON.parse(logins[logins.length - 1][1].body)).toMatchObject({
+        email: 'd@example.com',
+        password: 'new-secret',
+      });
+      expect(result.current.isAuthenticated).toBe(true);
+      expect(mockSecureStoreMap.get('cocktaillab_mobile_token')).toBe('fresh-tok');
+      const last = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+      expect(last[1].headers.Authorization).toBe('Bearer fresh-tok');
+    });
+
+    it('keeps the session when the current password is wrong', async () => {
+      const result = await signedIn();
+      respond('/profile/change-password', 'POST', () => makeJsonResponse({}, 403));
+
+      await act(async () => {
+        await expect(
+          result.current.changePassword('wrong', 'new-secret')
+        ).rejects.toMatchObject({ status: 403 });
+      });
+      expect(result.current.isAuthenticated).toBe(true);
+      expect(mockSecureStoreMap.get('cocktaillab_mobile_token')).toBe('user-tok-123');
+    });
+
+    it('signs out with an explanation when automatic sign-in fails', async () => {
+      const result = await signedIn();
+      respond('/profile/change-password', 'POST', () => makeJsonResponse(null, 204));
+      respond('/auth/login', 'POST', () => makeJsonResponse({ message: 'Nope' }, 500));
+
+      await act(async () => {
+        await expect(
+          result.current.changePassword('old-secret', 'new-secret')
+        ).rejects.toThrow('Your password was changed, but automatic sign-in failed.');
+      });
+      expect(result.current.isAuthenticated).toBe(false);
+      expect(mockSecureStoreMap.has('cocktaillab_mobile_token')).toBe(false);
+      expect(result.current.error).toMatch(/^Your password was changed/);
+    });
+  });
 });
