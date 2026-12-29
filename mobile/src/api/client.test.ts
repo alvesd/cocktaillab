@@ -398,4 +398,54 @@ describe('MobileBarAssistantClient', () => {
     expect(init.headers['Bar-Assistant-Bar-Id']).toBe('2');
     expect(init.body).toBe(JSON.stringify({ name: 'Forthave Red' }));
   });
+
+  it('reads every page of the bar shelf', async () => {
+    const firstPage = Array.from({ length: 500 }, (_, i) => ({ id: i + 1, name: `Bottle ${i + 1}` }));
+    fetchMock
+      .mockResolvedValueOnce(makeResponse({ jsonData: { data: firstPage } }))
+      .mockResolvedValueOnce(makeResponse({ jsonData: { data: [{ id: 501, name: 'Campari' }] } }));
+
+    const client = new MobileBarAssistantClient({
+      lanUrl: 'http://192.168.5.25:3100/api',
+      remoteUrl: '',
+      token: 'tok-1',
+      barId: 2,
+    });
+
+    const shelf = await client.getBarShelf(2);
+    expect(shelf).toHaveLength(501);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      'http://192.168.5.25:3100/api/bars/2/inventory/ingredients?per_page=500&page=2'
+    );
+  });
+
+  it('never resends a shelf scan over the other connection', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+
+    const client = new MobileBarAssistantClient({
+      lanUrl: 'http://192.168.5.25:3100/api',
+      remoteUrl: 'https://bar.example.com/api',
+      token: 'tok-1',
+      barId: 2,
+    });
+
+    await expect(client.scanShelfFromPhotoUri('file:///tmp/photo.jpg')).rejects.toThrow(
+      'Network request failed'
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails a shelf scan whose response body is unreadable', async () => {
+    fetchMock.mockResolvedValueOnce(makeResponse({ jsonData: null }));
+    const client = new MobileBarAssistantClient({
+      lanUrl: 'http://192.168.5.25:3100/api',
+      remoteUrl: '',
+      token: 'tok-1',
+      barId: 2,
+    });
+
+    await expect(client.scanShelfFromPhotoUri('file:///tmp/photo.jpg')).rejects.toThrow(
+      'unreadable response'
+    );
+  });
 });

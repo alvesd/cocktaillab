@@ -261,4 +261,28 @@ describe('BarAssistantClient', () => {
       cocktails: [],
     });
   });
+
+  it('reads every page of the bar shelf', async () => {
+    const firstPage = Array.from({ length: 500 }, (_, i) => ({ id: i + 1, name: `Bottle ${i + 1}` }));
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ data: firstPage }))
+      .mockResolvedValueOnce(jsonResponse({ data: [{ id: 501, name: 'Campari' }] }));
+
+    const client = new BarAssistantClient({ baseUrl: '/api', token: 'tok-123', barId: 2 });
+
+    const shelf = await client.getBarShelf(2);
+    expect(shelf).toHaveLength(501);
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
+      '/api/bars/2/inventory/ingredients?per_page=500&page=2'
+    );
+  });
+
+  it('fails a shelf scan whose response body is unreadable', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{"data":', { status: 200 }));
+    const client = new BarAssistantClient({ baseUrl: '/api', token: 'tok-123', barId: 2 });
+
+    await expect(client.scanShelfFromPhoto(new File(['x'], 'shelf.jpg'))).rejects.toThrow(
+      'unreadable response'
+    );
+  });
 });

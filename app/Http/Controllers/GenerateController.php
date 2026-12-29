@@ -401,6 +401,7 @@ class GenerateController extends Controller
         content: [
             new OAT\MediaType(mediaType: 'multipart/form-data', schema: new OAT\Schema(type: 'object', required: ['images'], properties: [
                 new OAT\Property(property: 'images', type: 'array', minItems: 1, maxItems: 10, description: 'One or more photos of the bar shelf', items: new OAT\Items(type: 'string', format: 'binary')),
+                new OAT\Property(property: 'dry_run', type: 'boolean', description: 'Only report the matches. When true, no ingredient is marked as in stock and `stocked` lists the ingredients that would have been.'),
             ])),
         ]
     ))]

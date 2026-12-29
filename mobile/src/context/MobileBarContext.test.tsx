@@ -22,8 +22,12 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
 
 describe('MobileBarContext', () => {
   let fetchMock: jest.Mock;
+  let shelf: Array<{ id: number; name: string }>;
+  let failRemovals: boolean;
 
   beforeEach(() => {
+    shelf = [{ id: 10, name: 'Bourbon' }];
+    failRemovals = false;
     fetchMock = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/auth/login')) {
@@ -87,6 +91,9 @@ describe('MobileBarContext', () => {
           201
         );
       }
+      if (url.includes('/inventory/ingredients?')) {
+        return makeJsonResponse({ data: shelf });
+      }
       if (url.includes('/ingredients?')) {
         return makeJsonResponse({
           data: [
@@ -119,6 +126,8 @@ describe('MobileBarContext', () => {
         return makeJsonResponse({ data: [] });
       }
       if (url.endsWith('/generate/shelf-from-photo')) {
+        // Like barassistant/server:v6, stock the match despite dry_run
+        shelf.push({ id: 20, name: 'Green Chartreuse' });
         return makeJsonResponse({
           data: {
             stocked: [
@@ -128,6 +137,9 @@ describe('MobileBarContext', () => {
             unmatched: [],
           },
         });
+      }
+      if (failRemovals && url.endsWith('/inventory/ingredients/batch-delete')) {
+        return makeJsonResponse({ message: 'Server Error' }, 500);
       }
       if (url.includes('/inventory/ingredients/batch-')) {
         return makeJsonResponse(null, 204);
@@ -228,5 +240,21 @@ describe('MobileBarContext', () => {
     expect(result.current.isAuthenticated).toBe(false);
     expect(mockSecureStoreMap.has('cocktaillab_mobile_token')).toBe(false);
     expect(mockSecureStoreMap.get('cf_access_client_id')).toBe('cf-id-sync');
+  });
+
+  it('rejects the scan and shows the bottle on the shelf when it cannot be removed', async () => {
+    failRemovals = true;
+    const { result } = renderHook(() => useMobileBar(), { wrapper });
+    await act(async () => {
+      await result.current.signIn('http://192.168.5.25:3100/api', '', 'd@example.com', 'pass123');
+    });
+
+    let scanErr: unknown;
+    await act(async () => {
+      scanErr = await result.current.scanShelfPhoto('file:///shelf.jpg').catch((e) => e);
+    });
+
+    expect((scanErr as Error).message).toMatch(/could not be removed: Green Chartreuse/);
+    expect(result.current.ingredients.find((i) => i.id === 20)?.in_bar_shelf).toBe(true);
   });
 });

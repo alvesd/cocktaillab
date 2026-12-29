@@ -14,6 +14,7 @@ import type {
   ShelfPhotoResult,
   UserProfile,
 } from '../types';
+import type { ShelfBottle } from './shelfScan';
 
 export type ConnectionTransport = 'lan' | 'remote';
 
@@ -53,10 +54,13 @@ const REMOTE_CONFIG_TIMEOUT_MS = 3000;
 
 let onCfAccessBlockedCallback: (() => void) | null = null;
 
-class HttpStatusError extends Error {
-  constructor(message: string) {
+export class HttpStatusError extends Error {
+  readonly status: number | null;
+
+  constructor(message: string, status: number | null = null) {
     super(message);
     this.name = 'HttpStatusError';
+    this.status = status;
   }
 }
 
@@ -212,12 +216,14 @@ export class MobileBarAssistantClient {
     if (!res.ok) {
       if (res.status === 413 && !json?.message) {
         throw new HttpStatusError(
-          'HTTP 413: Photo is too large for the server upload limit.'
+          'HTTP 413: Photo is too large for the server upload limit.',
+          413
         );
       }
       if (res.status === 504 && !json?.message) {
         throw new HttpStatusError(
-          'HTTP 504: AI shelf scan timed out on the server — try again.'
+          'HTTP 504: AI shelf scan timed out on the server — try again.',
+          504
         );
       }
 
@@ -240,7 +246,8 @@ export class MobileBarAssistantClient {
         (typeof json?.message === 'string' ? json.message.trim() : '') ||
         (typeof json?.error === 'string' ? json.error.trim() : '');
       throw new HttpStatusError(
-        rawMsg ? `HTTP ${res.status}: ${rawMsg}` : `API Error (${res.status})`
+        rawMsg ? `HTTP ${res.status}: ${rawMsg}` : `API Error (${res.status})`,
+        res.status
       );
     }
     return (json?.data !== undefined ? json.data : json) as T;
@@ -251,11 +258,13 @@ export class MobileBarAssistantClient {
     options: RequestInit & {
       includeBarHeader?: boolean;
       preferActiveTransport?: boolean;
+      noFailover?: boolean;
       timeoutMs?: number;
     } = {}
   ): Promise<T> {
-    const { preferActiveTransport, timeoutMs, ...fetchOptions } = options;
-    const candidates = this.getCandidates({ preferActiveTransport, timeoutMs });
+    const { preferActiveTransport, noFailover, timeoutMs, ...fetchOptions } = options;
+    const allCandidates = this.getCandidates({ preferActiveTransport, timeoutMs });
+    const candidates = noFailover ? allCandidates.slice(0, 1) : allCandidates;
     if (candidates.length === 0) {
       throw new Error('Configure a Local LAN API URL or Remote HTTPS URL in Account.');
     }
@@ -444,6 +453,20 @@ export class MobileBarAssistantClient {
     return this.request('/ingredients?per_page=150');
   }
 
+  /** Every bottle on the bar shelf, straight from the server and across all pages. */
+  async getBarShelf(barId: number): Promise<ShelfBottle[]> {
+    const perPage = 500;
+    const bottles: ShelfBottle[] = [];
+    for (let page = 1; ; page++) {
+      const batch = await this.request<ShelfBottle[]>(
+        `/bars/${barId}/inventory/ingredients?per_page=${perPage}&page=${page}`,
+        { includeBarHeader: false }
+      );
+      bottles.push(...batch.map(({ id, name }) => ({ id, name })));
+      if (batch.length < perPage) return bottles;
+    }
+  }
+
   async batchAddToBarShelf(barId: number, ingredientIds: number[]): Promise<void> {
     await this.request(`/bars/${barId}/inventory/ingredients/batch-store`, {
       method: 'POST',
@@ -522,8 +545,13 @@ export class MobileBarAssistantClient {
       method: 'POST',
       body: formData,
       preferActiveTransport: true,
+      // A resent scan could stock a second set of matches that this response never lists.
+      noFailover: true,
       timeoutMs: 180000,
     });
+
+    // An unreadable body must not pass for "no matches": the server may have stocked some.
+    if (!raw) throw new Error('The server sent an unreadable response.');
 
     const matched = raw?.stocked ?? raw?.matched ?? raw?.ingredients ?? [];
     const unmatched = raw?.unmatched ?? [];

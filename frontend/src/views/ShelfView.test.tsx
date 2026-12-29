@@ -176,6 +176,14 @@ describe('ShelfView & BarProvider', () => {
       if (url.includes('/cocktails?')) {
         return new Response(JSON.stringify({ data: [] }), { status: 200 });
       }
+      if (url.includes('/inventory/ingredients?')) {
+        const shelf = [{ id: 101, name: 'Buffalo Trace Bourbon' }];
+        // Like barassistant/server:v6, the scan stocks its matches despite dry_run
+        if (calls.some((c) => c.url.endsWith('/generate/shelf-from-photo'))) {
+          shelf.push({ id: 102, name: 'Green Chartreuse' });
+        }
+        return new Response(JSON.stringify({ data: shelf }), { status: 200 });
+      }
       if (url.includes('/ingredients?per_page=')) {
         return new Response(JSON.stringify({ data: liveIngredients }), { status: 200 });
       }

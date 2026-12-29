@@ -30,7 +30,7 @@ class GenerateShelfPhotoControllerTest extends TestCase
         ]);
     }
 
-    private function sendShelfPhotoRequest(BarMembership $membership, int $imageCount = 1): \Illuminate\Testing\TestResponse
+    private function sendShelfPhotoRequest(BarMembership $membership, int $imageCount = 1, array $extra = []): \Illuminate\Testing\TestResponse
     {
         $this->withHeader('Bar-Assistant-Bar-Id', (string) $membership->bar_id);
 
@@ -39,7 +39,7 @@ class GenerateShelfPhotoControllerTest extends TestCase
             $images[] = UploadedFile::fake()->createWithContent('shelf-' . $i . '.jpg', $this->getFakeImageContent('jpg'));
         }
 
-        return $this->post('/api/generate/shelf-from-photo', ['images' => $images]);
+        return $this->post('/api/generate/shelf-from-photo', ['images' => $images, ...$extra]);
     }
 
     public function test_identifies_bottles_and_marks_matched_ingredients_in_stock(): void
@@ -94,6 +94,32 @@ class GenerateShelfPhotoControllerTest extends TestCase
         $this->assertSame(3, BarIngredient::query()->where('bar_id', $membership->bar_id)->count());
         $this->assertTrue(BarIngredient::query()->where('bar_id', $membership->bar_id)->where('ingredient_id', $cointreau->id)->exists());
         $this->assertTrue(BarIngredient::query()->where('bar_id', $membership->bar_id)->where('ingredient_id', $gin->id)->exists());
+    }
+
+    public function test_dry_run_reports_matches_without_changing_the_shelf(): void
+    {
+        $membership = $this->setupBarMembership();
+        $this->actingAs($membership->user);
+
+        $cointreau = Ingredient::factory()->for($membership->bar)->create(['name' => 'Cointreau']);
+        $gin = Ingredient::factory()->for($membership->bar)->create(['name' => 'Gin']);
+        BarIngredient::factory()->for($membership->bar)->for($gin)->create();
+
+        ShelfPhotoAgent::fake([
+            ['bottles' => [['name' => 'Cointreau'], ['name' => 'Gin'], ['name' => 'Captin Morgon']]],
+        ]);
+
+        $response = $this->sendShelfPhotoRequest($membership, extra: ['dry_run' => '1']);
+
+        $response->assertOk();
+        $response->assertJsonPath('data.stocked.0.id', $cointreau->id);
+        $response->assertJsonPath('data.stocked.1.id', $gin->id);
+        $response->assertJsonPath('data.unmatched', ['Captin Morgon']);
+
+        $this->assertSame(
+            [$gin->id],
+            BarIngredient::query()->where('bar_id', $membership->bar_id)->pluck('ingredient_id')->all(),
+        );
     }
 
     public function test_unmatched_bottles_are_reported_and_ingredients_are_not_created(): void

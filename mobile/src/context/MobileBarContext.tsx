@@ -10,12 +10,15 @@ import React, {
 import { AppState } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import {
+  HttpStatusError,
   MobileBarAssistantClient,
   type ConnectionTransport,
   type PhotoUploadMeta,
   type RemoteConfigFetchResult,
 } from '../api/client';
+import { UnconfirmedBottlesError, previewShelfScan } from '../api/shelfScan';
 import {
+  CfAccessBlockedError,
   clearCfAccessCredentials,
   getCfAccessCredentials,
   getCfAccessHeaders,
@@ -488,30 +491,27 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     if (!token) {
       throw new Error('Sign in under the Account tab to scan your shelf with Gemini AI.');
     }
-    const previousShelfIds = new Set(
-      ingredients.filter((i) => i.in_bar_shelf).map((i) => i.id)
-    );
-    const res = await client.scanShelfFromPhotoUri(uri, meta);
-    const matched = res.matched.map((m) => ({
-      ...m,
-      alreadyInShelf: previousShelfIds.has(m.id),
-    }));
-    const newlyDetectedIds = matched
-      .filter((m) => !m.alreadyInShelf)
-      .map((m) => m.id);
-
-    // Production barassistant/server:v6 ignores dry_run and auto-stocks matches;
-    // roll back newly stocked bottles immediately until the user confirms them.
-    if (newlyDetectedIds.length > 0) {
-      await client
-        .batchRemoveFromBarShelf(activeBarId, newlyDetectedIds)
-        .catch(() => undefined);
+    try {
+      return await previewShelfScan(
+        client,
+        activeBarId,
+        () => client.scanShelfFromPhotoUri(uri, meta),
+        (err) =>
+          err instanceof CfAccessBlockedError ||
+          (err instanceof HttpStatusError &&
+            err.status !== null &&
+            err.status >= 400 &&
+            err.status < 500)
+      );
+    } catch (err) {
+      if (err instanceof UnconfirmedBottlesError) {
+        const addedIds = new Set(err.bottles.map((b) => b.id));
+        setIngredients((prev) =>
+          prev.map((i) => (addedIds.has(i.id) ? { ...i, in_bar_shelf: true } : i))
+        );
+      }
+      throw err;
     }
-
-    return {
-      matched,
-      unmatched: res.unmatched,
-    };
   };
 
   const saveCfAccess = async (clientId: string, clientSecret: string) => {

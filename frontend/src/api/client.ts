@@ -12,6 +12,7 @@ import type {
   UpdateMenuPayload,
   UserProfile,
 } from '../types/barAssistant';
+import type { ShelfBottle } from './shelfScan';
 
 export interface ApiConfig {
   baseUrl: string;
@@ -229,6 +230,20 @@ export class BarAssistantClient {
     return this.request(`/ingredients?per_page=${perPage}&include=images`);
   }
 
+  /** Every bottle on the bar shelf, straight from the server and across all pages. */
+  async getBarShelf(barId: number): Promise<ShelfBottle[]> {
+    const perPage = 500;
+    const bottles: ShelfBottle[] = [];
+    for (let page = 1; ; page++) {
+      const batch = await this.request<ShelfBottle[]>(
+        `/bars/${barId}/inventory/ingredients?per_page=${perPage}&page=${page}`,
+        { includeBarHeader: false }
+      );
+      bottles.push(...batch.map(({ id, name }) => ({ id, name })));
+      if (batch.length < perPage) return bottles;
+    }
+  }
+
   async batchAddToBarShelf(barId: number, ingredientIds: number[]): Promise<void> {
     await this.request(`/bars/${barId}/inventory/ingredients/batch-store`, {
       method: 'POST',
@@ -293,6 +308,9 @@ export class BarAssistantClient {
       method: 'POST',
       body: formData,
     });
+
+    // An unreadable body must not pass for "no matches": the server may have stocked some.
+    if (!raw) throw new Error('The server sent an unreadable response.');
 
     const list = raw?.stocked ?? raw?.matched ?? raw?.ingredients ?? [];
     return {

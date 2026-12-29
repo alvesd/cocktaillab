@@ -26,7 +26,9 @@ services:
       - cocktaillab_net
 
   cocktaillab-api:
-    image: barassistant/server:v6
+    # The upstream image ignores `dry_run` on shelf scans and stocks matches at once. Set
+    # COCKTAILLAB_API_IMAGE to an image built from this repository (`--target dist`) to fix that.
+    image: ${COCKTAILLAB_API_IMAGE:-barassistant/server:v6}
     container_name: cocktaillab-api
     restart: unless-stopped
     depends_on:

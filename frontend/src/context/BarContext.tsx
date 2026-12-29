@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { BarAssistantClient } from '../api/client';
+import { BarAssistantClient, BarAssistantError } from '../api/client';
+import { UnconfirmedBottlesError, previewShelfScan } from '../api/shelfScan';
 import { toSameOriginImageUrl } from '../utils/imageUrl';
 import {
   DEMO_BARS,
@@ -655,31 +656,30 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
   };
 
   const scanShelfPhoto = async (file: File): Promise<ShelfPhotoResult> => {
+    if (mode === 'live') {
+      try {
+        return await previewShelfScan(
+          client,
+          activeBar.id,
+          () => client.scanShelfFromPhoto(file),
+          (err) => err instanceof BarAssistantError && err.status >= 400 && err.status < 500
+        );
+      } catch (err) {
+        if (err instanceof UnconfirmedBottlesError) {
+          const addedIds = new Set(err.bottles.map((b) => b.id));
+          setIngredients((prev) =>
+            prev.map((i) => (addedIds.has(i.id) ? { ...i, in_bar_shelf: true } : i))
+          );
+          // Also shown outside the scan dialog, which may be closed before the scan ends.
+          setError(err.message);
+        }
+        throw err;
+      }
+    }
+
     const previousShelfIds = new Set(
       ingredients.filter((i) => i.in_bar_shelf).map((i) => i.id)
     );
-
-    if (mode === 'live') {
-      const res = await client.scanShelfFromPhoto(file);
-      const matched = res.matched.map((m) => ({
-        ...m,
-        alreadyInShelf: previousShelfIds.has(m.id),
-      }));
-      const newlyDetectedIds = matched
-        .filter((m) => !m.alreadyInShelf)
-        .map((m) => m.id);
-
-      // Production barassistant/server:v6 ignores dry_run and auto-stocks matches;
-      // roll back newly stocked bottles immediately until the user confirms them.
-      if (newlyDetectedIds.length > 0) {
-        await client.batchRemoveFromBarShelf(activeBar.id, newlyDetectedIds).catch(() => undefined);
-      }
-
-      return {
-        matched,
-        unmatched: res.unmatched,
-      };
-    }
 
     // Demo simulation: detect Green Chartreuse & Absinthe Verte for confirmation
     await new Promise((r) => setTimeout(r, 900));

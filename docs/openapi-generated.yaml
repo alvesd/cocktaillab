@@ -4167,6 +4167,9 @@ paths:
                   items: { type: string, format: binary }
                   maxItems: 10
                   minItems: 1
+                dry_run:
+                  description: 'Only report the matches. When true, no ingredient is marked as in stock and `stocked` lists the ingredients that would have been.'
+                  type: boolean
               type: object
       responses:
         '200':
