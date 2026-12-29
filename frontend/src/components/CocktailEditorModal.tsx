@@ -43,6 +43,10 @@ export function CocktailEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The list keeps growing while later pages load. Only its first arrival may reset the form,
+  // otherwise each page would erase what the user has typed.
+  const hasIngredients = ingredients.length > 0;
+
   useEffect(() => {
     if (!open) return;
     if (editingCocktail) {
@@ -83,7 +87,7 @@ export function CocktailEditorModal({
       ]);
     }
     setError(null);
-  }, [open, editingCocktail, ingredients]);
+  }, [open, editingCocktail, hasIngredients]);
 
   const addRow = () => {
     setRows((prev) => [

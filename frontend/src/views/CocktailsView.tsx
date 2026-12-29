@@ -9,6 +9,7 @@ import {
   Search,
   Star,
 } from 'lucide-react';
+import { CatalogStatusNotice } from '../components/CatalogStatusNotice';
 import { useBar } from '../context/BarContext';
 import { toSameOriginImageUrl } from '../utils/imageUrl';
 import type { Cocktail } from '../types/barAssistant';
@@ -143,6 +144,8 @@ export function CocktailsView({
         ))}
       </div>
 
+      <CatalogStatusNotice noun="recipes" />
+
       {/* Grid */}
       {filtered.length === 0 ? (
         <div className="glass-card rounded-2xl p-12 text-center">
@@ -174,6 +177,7 @@ export function CocktailsView({
                         'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=800&q=80'
                       }
                       alt={cocktail.name}
+                      loading="lazy"
                       className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#121215] via-black/20 to-transparent" />

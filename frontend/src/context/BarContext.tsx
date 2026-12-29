@@ -1,6 +1,13 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BarAssistantClient, BarAssistantError } from '../api/client';
 import { UnconfirmedBottlesError, previewShelfScan } from '../api/shelfScan';
+import { useStateWithRef } from '../hooks/useStateWithRef';
+import {
+  loadCatalog,
+  mergeById,
+  reconcileWithServer,
+  type CatalogStatus,
+} from '../utils/catalog';
 import { toSameOriginImageUrl } from '../utils/imageUrl';
 import {
   DEMO_BARS,
@@ -43,6 +50,7 @@ interface BarContextValue {
   menuSaving: boolean;
   unit: UnitSystem;
   isLoading: boolean;
+  catalogStatus: CatalogStatus;
   error: string | null;
   setUnit: (unit: UnitSystem) => void;
   setActiveBarId: (barId: number) => void;
@@ -81,6 +89,8 @@ interface BarContextValue {
 const BarContext = createContext<BarContextValue | null>(null);
 
 const STORAGE_KEY = 'cocktaillab_session_v1';
+const COCKTAILS_PER_PAGE = 80;
+const INGREDIENTS_PER_PAGE = 150;
 
 const LIVE_PLACEHOLDER_BAR: Bar = {
   id: 0,
@@ -141,6 +151,41 @@ function createEmptyMenuForBar(bar: Bar, isEnabled = false): MenuPublic {
   };
 }
 
+function menuDetailsFromCocktail(cocktail: Cocktail | undefined) {
+  return {
+    slug: cocktail?.slug ?? null,
+    public_id: cocktail?.public_id ?? null,
+    image: toSameOriginImageUrl(cocktail?.images?.[0]?.url),
+    tags: cocktail?.tags?.slice(0, 3).map((t) => t.name) ?? [],
+    abv: cocktail?.abv ?? null,
+    glass: cocktail?.glass?.name ?? null,
+  };
+}
+
+/** Fills in menu items whose recipe had not been loaded when the menu was mapped. */
+function fillMenuFromCocktails(menu: MenuPublic, loaded: Cocktail[]): MenuPublic {
+  const byId = new Map(loaded.map((c) => [c.id, c]));
+  return {
+    ...menu,
+    categories: menu.categories.map((cat) => ({
+      ...cat,
+      items: cat.items.map((item) => {
+        const matched =
+          item.type === 'cocktail' && !item.slug && item.id !== undefined
+            ? byId.get(item.id)
+            : undefined;
+        return matched
+          ? {
+              ...item,
+              ...menuDetailsFromCocktail(matched),
+              description: item.description ?? matched.description ?? null,
+            }
+          : item;
+      }),
+    })),
+  };
+}
+
 function mapPrivateMenuToMenuPublic(
   privateMenu: PrivateMenu,
   bar: Bar,
@@ -168,14 +213,9 @@ function mapPrivateMenuToMenuPublic(
           type: item.type,
           sort: item.sort,
           name: item.name,
-          slug: matched?.slug ?? null,
-          public_id: matched?.public_id ?? null,
+          ...menuDetailsFromCocktail(matched),
           description: item.description ?? matched?.description ?? null,
-          image: toSameOriginImageUrl(matched?.images?.[0]?.url),
           is_bar_inventory_aware: item.is_bar_inventory_aware,
-          tags: matched?.tags?.slice(0, 3).map((t) => t.name) ?? [],
-          abv: matched?.abv ?? null,
-          glass: matched?.glass?.name ?? null,
           price: item.price
             ? {
                 price: item.price.price,
@@ -249,8 +289,10 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
   const [activeBarId, setActiveBarIdState] = useState<number>(initial.barId ?? 1);
   const [unit, setUnitState] = useState<UnitSystem>(initial.unit);
 
-  const [cocktails, setCocktails] = useState<Cocktail[]>(isInitialDemo ? DEMO_COCKTAILS : []);
-  const [ingredients, setIngredients] = useState<Ingredient[]>(
+  const [cocktails, setCocktails, cocktailsRef] = useStateWithRef<Cocktail[]>(
+    isInitialDemo ? DEMO_COCKTAILS : []
+  );
+  const [ingredients, setIngredients, ingredientsRef] = useStateWithRef<Ingredient[]>(
     isInitialDemo ? DEMO_INGREDIENTS : []
   );
   const [collections, setCollections] = useState<Collection[]>(
@@ -266,7 +308,25 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
   const [menuSaving, setMenuSaving] = useState<boolean>(false);
   const [liveStats, setLiveStats] = useState<BarTotalStats | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [catalogStatus, setCatalogStatus] = useState<CatalogStatus>(
+    isInitialDemo ? 'complete' : 'loading'
+  );
   const [error, setError] = useState<string | null>(null);
+  // Bumped whenever a new load starts or the session ends, so older loads stop updating state.
+  const loadSeqRef = useRef(0);
+  const loadedBarIdRef = useRef<number | null>(null);
+
+  const cancelLiveLoad = () => {
+    loadSeqRef.current += 1;
+    loadedBarIdRef.current = null;
+  };
+
+  useEffect(
+    () => () => {
+      loadSeqRef.current += 1;
+    },
+    []
+  );
 
   const client = useMemo(
     () => new BarAssistantClient({ baseUrl: apiUrl, token, barId: activeBarId }),
@@ -345,47 +405,83 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     activeClient: BarAssistantClient,
     targetBarOverride?: Bar
   ) => {
+    const loadId = ++loadSeqRef.current;
+    const isCurrent = () => loadSeqRef.current === loadId;
+    // Refreshing the bar on screen updates it in place, so the list does not shrink to one page.
+    const isReload = loadedBarIdRef.current === barIdToLoad;
+    if (!isReload) loadedBarIdRef.current = null;
+    const priorCocktailIds = new Set(cocktailsRef.current.map((c) => c.id));
+    const priorIngredientIds = new Set(ingredientsRef.current.map((i) => i.id));
+
     setIsLoading(true);
+    setCatalogStatus('loading');
     setError(null);
     const targetBar =
       targetBarOverride ?? bars.find((b) => b.id === barIdToLoad) ?? activeBar;
     try {
       activeClient.updateConfig({ barId: barIdToLoad });
+      const cocktailsLoad = loadCatalog<Cocktail>({
+        fetchPage: (page) => activeClient.getCocktails({ perPage: COCKTAILS_PER_PAGE, page }),
+        isCurrent,
+        onPage: (items, page) => {
+          setCocktails((prev) => (page === 1 && !isReload ? items : mergeById(prev, items)));
+          if (page > 1) setMenu((prev) => fillMenuFromCocktails(prev, items));
+        },
+        onComplete: (ids) =>
+          setCocktails((prev) => reconcileWithServer(prev, ids, priorCocktailIds)),
+      });
+      const ingredientsLoad = loadCatalog<Ingredient>({
+        fetchPage: (page) => activeClient.getIngredients(INGREDIENTS_PER_PAGE, page),
+        isCurrent,
+        onPage: (items, page) =>
+          setIngredients((prev) => (page === 1 && !isReload ? items : mergeById(prev, items))),
+        onComplete: (ids) =>
+          setIngredients((prev) => reconcileWithServer(prev, ids, priorIngredientIds)),
+      });
+      void Promise.all([cocktailsLoad.all, ingredientsLoad.all]).then((loaded) => {
+        if (isCurrent()) setCatalogStatus(loaded.every(Boolean) ? 'complete' : 'incomplete');
+      });
+
       const [statsRes, cocktailsRes, ingredientsRes, recRes, menuRes, collectionsRes] =
         await Promise.allSettled([
           activeClient.getBarStats(barIdToLoad),
-          activeClient.getCocktails({ perPage: 80 }),
-          activeClient.getIngredients(150),
+          cocktailsLoad.firstPage,
+          ingredientsLoad.firstPage,
           activeClient.getRecommendedBarIngredients(barIdToLoad),
           activeClient.getMenu(),
           activeClient.getCollections(),
         ]);
 
-      const loadedCocktails = cocktailsRes.status === 'fulfilled' ? cocktailsRes.value : [];
+      if (!isCurrent()) return;
 
       setLiveStats(statsRes.status === 'fulfilled' ? statsRes.value : null);
-      setCocktails(loadedCocktails);
-      setIngredients(ingredientsRes.status === 'fulfilled' ? ingredientsRes.value : []);
+      if (cocktailsRes.status === 'rejected') setCocktails([]);
+      if (ingredientsRes.status === 'rejected') setIngredients([]);
+      loadedBarIdRef.current = barIdToLoad;
       setRecommendedIngredients(recRes.status === 'fulfilled' ? recRes.value : []);
       setCollections(collectionsRes.status === 'fulfilled' ? collectionsRes.value : []);
 
       if (menuRes.status === 'fulfilled') {
         setMenuEnabled(menuRes.value.is_enabled);
-        setMenu(mapPrivateMenuToMenuPublic(menuRes.value, targetBar, loadedCocktails));
+        setMenu(mapPrivateMenuToMenuPublic(menuRes.value, targetBar, cocktailsRef.current));
       } else {
         try {
           const publicMenu = await activeClient.getPublicMenu(targetBar.slug);
+          if (!isCurrent()) return;
           setMenu({ ...publicMenu, is_enabled: true });
           setMenuEnabled(true);
         } catch {
+          if (!isCurrent()) return;
           setMenu(createEmptyMenuForBar(targetBar, false));
           setMenuEnabled(false);
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load bar data');
+      if (isCurrent()) {
+        setError(err instanceof Error ? err.message : 'Failed to load bar data');
+      }
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   };
 
@@ -401,8 +497,11 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
               barList.find((b) => b.id === activeBarId) ?? barList[0];
             setActiveBarIdState(targetBar.id);
             await loadLiveBarData(targetBar.id, client, targetBar);
+          } else {
+            setCatalogStatus('complete');
           }
         } catch (err) {
+          setCatalogStatus('incomplete');
           setError(err instanceof Error ? err.message : 'Unable to reach Bar Assistant API');
         }
       })();
@@ -430,6 +529,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
       setApiUrl(normalizedUrl);
       setToken(auth.token);
       setUser(profile);
+      cancelLiveLoad();
       setMode('live');
       setCocktails([]);
       setIngredients([]);
@@ -444,6 +544,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         await loadLiveBarData(barList[0].id, tempClient, barList[0]);
       } else {
         setBars([]);
+        setCatalogStatus('complete');
         setMenu(createEmptyMenuForBar(LIVE_PLACEHOLDER_BAR, false));
         setMenuEnabled(false);
       }
@@ -505,6 +606,9 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
   };
 
   const switchToDemoMode = () => {
+    cancelLiveLoad();
+    setIsLoading(false);
+    setCatalogStatus('complete');
     setMode('demo');
     setToken(null);
     setError(null);
@@ -678,7 +782,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     }
 
     const previousShelfIds = new Set(
-      ingredients.filter((i) => i.in_bar_shelf).map((i) => i.id)
+      ingredientsRef.current.filter((i) => i.in_bar_shelf).map((i) => i.id)
     );
 
     // Demo simulation: detect Green Chartreuse & Absinthe Verte for confirmation
@@ -963,6 +1067,10 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
     setCollections((prev) =>
       prev.map((col) => ({ ...col, cocktails: col.cocktails.filter((cid) => cid !== id) }))
     );
+    // A delete shifts the pages still to come, which would skip a recipe. Start over.
+    if (mode === 'live' && catalogStatus === 'loading') {
+      await loadLiveBarData(activeBar.id, client);
+    }
   };
 
   const importRecipeFromUrl = async (url: string): Promise<Cocktail> => {
@@ -1093,7 +1201,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
       await client.updateMenu(payload);
       const fresh = await client.getMenu();
       setMenuEnabled(fresh.is_enabled);
-      setMenu(mapPrivateMenuToMenuPublic(fresh, activeBar, cocktails));
+      setMenu(mapPrivateMenuToMenuPublic(fresh, activeBar, cocktailsRef.current));
     } catch (err) {
       setMenu(prevMenu);
       setMenuEnabled(prevEnabled);
@@ -1273,6 +1381,7 @@ export function BarProvider({ children }: { children: React.ReactNode }) {
         menuSaving,
         unit,
         isLoading,
+        catalogStatus,
         error,
         setUnit: setUnitState,
         setActiveBarId,

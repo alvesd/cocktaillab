@@ -17,7 +17,14 @@ interface ShelfScreenProps {
 }
 
 export function ShelfScreen({ onOpenScanner }: ShelfScreenProps) {
-  const { activeBar, ingredients, isLoading, refresh, toggleIngredientInShelf } = useMobileBar();
+  const {
+    activeBar,
+    ingredients,
+    isLoading,
+    catalogStatus,
+    refresh,
+    toggleIngredientInShelf,
+  } = useMobileBar();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'in_shelf' | 'all'>('in_shelf');
 
@@ -86,6 +93,13 @@ export function ShelfScreen({ onOpenScanner }: ShelfScreenProps) {
             </Text>
           </TouchableOpacity>
         </View>
+        {catalogStatus !== 'complete' && (
+          <Text style={styles.statusText} accessibilityLiveRegion="polite">
+            {catalogStatus === 'loading'
+              ? 'Loading the rest of your ingredients…'
+              : 'Some ingredients could not be loaded. Pull to refresh.'}
+          </Text>
+        )}
       </View>
 
       <FlatList
@@ -193,6 +207,7 @@ const styles = StyleSheet.create({
   tabBtnActive: { backgroundColor: theme.goldDim, borderColor: theme.gold },
   tabText: { color: theme.muted, fontSize: 13, fontWeight: '600' },
   tabTextActive: { color: theme.goldLight },
+  statusText: { color: theme.muted, fontSize: 12, marginTop: 8 },
   listContent: { paddingHorizontal: 18, paddingBottom: 32, gap: 8 },
   row: {
     flexDirection: 'row',

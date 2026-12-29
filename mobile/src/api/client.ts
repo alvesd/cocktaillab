@@ -15,6 +15,7 @@ import type {
   UserProfile,
 } from '../types';
 import type { ShelfBottle } from './shelfScan';
+import { toCatalogPage, type CatalogPage } from '../utils/catalog';
 
 export type ConnectionTransport = 'lan' | 'remote';
 
@@ -69,6 +70,13 @@ interface CandidateEndpoint {
   baseUrl: string;
   timeoutMs?: number;
 }
+
+type RequestOptions = RequestInit & {
+  includeBarHeader?: boolean;
+  preferActiveTransport?: boolean;
+  noFailover?: boolean;
+  timeoutMs?: number;
+};
 
 export class MobileBarAssistantClient {
   private config: MobileApiConfig;
@@ -147,11 +155,11 @@ export class MobileBarAssistantClient {
     return endpoints;
   }
 
-  private async executeFetch<T>(
+  private async executeFetch(
     endpoint: CandidateEndpoint,
     path: string,
     options: RequestInit & { includeBarHeader?: boolean }
-  ): Promise<T> {
+  ) {
     const { includeBarHeader = true, headers: extraHeaders, ...rest } = options;
     const url = `${endpoint.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
 
@@ -200,7 +208,7 @@ export class MobileBarAssistantClient {
       throw new CfAccessBlockedError();
     }
 
-    if (res.status === 204) return undefined as T;
+    if (res.status === 204) return undefined;
 
     const contentType = res.headers.get('content-type')?.toLowerCase() ?? '';
     if (res.ok && contentType.includes('text/html')) {
@@ -250,18 +258,15 @@ export class MobileBarAssistantClient {
         res.status
       );
     }
-    return (json?.data !== undefined ? json.data : json) as T;
+    return json;
   }
 
-  private async request<T>(
-    path: string,
-    options: RequestInit & {
-      includeBarHeader?: boolean;
-      preferActiveTransport?: boolean;
-      noFailover?: boolean;
-      timeoutMs?: number;
-    } = {}
-  ): Promise<T> {
+  private async request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const payload = await this.requestPayload(path, options);
+    return (payload?.data !== undefined ? payload.data : payload) as T;
+  }
+
+  private async requestPayload(path: string, options: RequestOptions = {}) {
     const { preferActiveTransport, noFailover, timeoutMs, ...fetchOptions } = options;
     const allCandidates = this.getCandidates({ preferActiveTransport, timeoutMs });
     const candidates = noFailover ? allCandidates.slice(0, 1) : allCandidates;
@@ -273,7 +278,7 @@ export class MobileBarAssistantClient {
     for (let i = 0; i < candidates.length; i++) {
       const candidate = candidates[i];
       try {
-        const result = await this.executeFetch<T>(candidate, path, fetchOptions);
+        const result = await this.executeFetch(candidate, path, fetchOptions);
         if (candidate.transport === 'lan') {
           this.lanFailedAt = 0;
         }
@@ -439,9 +444,12 @@ export class MobileBarAssistantClient {
     return this.request(`/bars/${barId}/stats/totals`, { includeBarHeader: false });
   }
 
-  async getCocktails(): Promise<Cocktail[]> {
-    return this.request(
-      '/cocktails?per_page=80&include=images,tags,glass,method,ingredients.ingredient'
+  async getCocktails(page = 1): Promise<CatalogPage<Cocktail>> {
+    const pageParam = page > 1 ? `&page=${page}` : '';
+    return toCatalogPage(
+      await this.requestPayload(
+        `/cocktails?per_page=80&include=images,tags,glass,method,ingredients.ingredient${pageParam}`
+      )
     );
   }
 
@@ -449,8 +457,9 @@ export class MobileBarAssistantClient {
     await this.request(`/cocktails/${cocktailId}/toggle-favorite`, { method: 'POST' });
   }
 
-  async getIngredients(): Promise<Ingredient[]> {
-    return this.request('/ingredients?per_page=150');
+  async getIngredients(page = 1): Promise<CatalogPage<Ingredient>> {
+    const pageParam = page > 1 ? `&page=${page}` : '';
+    return toCatalogPage(await this.requestPayload(`/ingredients?per_page=150${pageParam}`));
   }
 
   /** Every bottle on the bar shelf, straight from the server and across all pages. */
