@@ -34,6 +34,7 @@ export function CocktailsScreen() {
     unit,
     setUnit,
     isLoading,
+    catalogStatus,
     refresh,
     toggleFavorite,
   } = useMobileBar();
@@ -94,6 +95,13 @@ export function CocktailsScreen() {
           </TouchableOpacity>
           <Text style={styles.countText}>{filtered.length} recipes</Text>
         </View>
+        {catalogStatus !== 'complete' && (
+          <Text style={styles.statusText} accessibilityLiveRegion="polite">
+            {catalogStatus === 'loading'
+              ? 'Loading the rest of your recipes…'
+              : 'Some recipes could not be loaded. Pull to refresh.'}
+          </Text>
+        )}
       </View>
 
       <FlatList
@@ -366,6 +374,7 @@ const styles = StyleSheet.create({
   filterPillText: { color: theme.muted, fontSize: 13, fontWeight: '600' },
   filterPillTextActive: { color: theme.goldLight },
   countText: { color: theme.subtle, fontSize: 12 },
+  statusText: { color: theme.muted, fontSize: 12, marginTop: 8 },
   listContent: { paddingHorizontal: 18, paddingBottom: 32, gap: 10 },
   card: {
     flexDirection: 'row',

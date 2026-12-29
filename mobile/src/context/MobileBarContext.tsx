@@ -24,6 +24,13 @@ import {
   normalizeApiUrl,
   setCfAccessCredentials,
 } from '../services/cfAccess';
+import { useStateWithRef } from '../hooks/useStateWithRef';
+import {
+  loadCatalog,
+  mergeById,
+  reconcileWithServer,
+  type CatalogStatus,
+} from '../utils/catalog';
 import type {
   Bar,
   BarTotalStats,
@@ -68,6 +75,7 @@ interface MobileBarContextValue {
   recommended: RecommendedIngredient[];
   unit: UnitSystem;
   isLoading: boolean;
+  catalogStatus: CatalogStatus;
   error: string | null;
   cfConfigured: boolean;
   cfClientId: string;
@@ -107,8 +115,8 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
   const [bars, setBars] = useState<Bar[]>([FALLBACK_BAR]);
   const [activeBarId, setActiveBarIdState] = useState<number>(1);
   const [unit, setUnit] = useState<UnitSystem>('oz');
-  const [cocktails, setCocktails] = useState<Cocktail[]>([]);
-  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [cocktails, setCocktails, cocktailsRef] = useStateWithRef<Cocktail[]>([]);
+  const [ingredients, setIngredients, ingredientsRef] = useStateWithRef<Ingredient[]>([]);
   const [recommended, setRecommended] = useState<RecommendedIngredient[]>([]);
   const [stats, setStats] = useState<BarTotalStats>({
     total_cocktails: 0,
@@ -118,7 +126,12 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     total_favorited_cocktails: 0,
   });
   const [isLoading, setIsLoading] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<CatalogStatus>('complete');
   const [error, setError] = useState<string | null>(null);
+  // Bumped whenever a new load starts or the session ends, so older loads stop updating state.
+  const loadSeqRef = useRef(0);
+  const loadedBarIdRef = useRef<number | null>(null);
+  const ingredientsLoadRef = useRef<Promise<boolean>>(Promise.resolve(false));
   const [cfConfigured, setCfConfigured] = useState(false);
   const [cfClientId, setCfClientId] = useState('');
   const [cfAccessHeaders, setCfAccessHeaders] = useState<Record<string, string>>({});
@@ -255,27 +268,68 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
 
   const loadBarData = useCallback(
     async (barId: number, activeClient: MobileBarAssistantClient) => {
+      const loadId = ++loadSeqRef.current;
+      const isCurrent = () => loadSeqRef.current === loadId;
+      // Refreshing the bar on screen updates it in place, so the list does not shrink to one page.
+      const isReload = loadedBarIdRef.current === barId;
+      if (!isReload) loadedBarIdRef.current = null;
+      const priorCocktailIds = new Set(cocktailsRef.current.map((c) => c.id));
+      const priorIngredientIds = new Set(ingredientsRef.current.map((i) => i.id));
+
       setIsLoading(true);
+      setCatalogStatus('loading');
       setError(null);
       try {
         activeClient.updateConfig({ barId });
+        const cocktailsLoad = loadCatalog<Cocktail>({
+          fetchPage: (page) => activeClient.getCocktails(page),
+          isCurrent,
+          onPage: (items, page) =>
+            setCocktails((prev) => (page === 1 && !isReload ? items : mergeById(prev, items))),
+          onComplete: (ids) =>
+            setCocktails((prev) => reconcileWithServer(prev, ids, priorCocktailIds)),
+        });
+        const ingredientsLoad = loadCatalog<Ingredient>({
+          fetchPage: (page) => activeClient.getIngredients(page),
+          isCurrent,
+          onPage: (items, page) =>
+            setIngredients((prev) => (page === 1 && !isReload ? items : mergeById(prev, items))),
+          onComplete: (ids) =>
+            setIngredients((prev) => reconcileWithServer(prev, ids, priorIngredientIds)),
+        });
+        ingredientsLoadRef.current = ingredientsLoad.all;
+        void Promise.all([cocktailsLoad.all, ingredientsLoad.all]).then((loaded) => {
+          if (isCurrent()) setCatalogStatus(loaded.every(Boolean) ? 'complete' : 'incomplete');
+        });
+
         const [statsRes, cocktailsRes, ingredientsRes, recRes] =
           await Promise.allSettled([
             activeClient.getBarStats(barId),
-            activeClient.getCocktails(),
-            activeClient.getIngredients(),
+            cocktailsLoad.firstPage,
+            ingredientsLoad.firstPage,
             activeClient.getRecommendedBarIngredients(barId),
           ]);
 
+        if (!isCurrent()) return;
         if (statsRes.status === 'fulfilled') setStats(statsRes.value);
-        if (cocktailsRes.status === 'fulfilled') setCocktails(cocktailsRes.value);
-        if (ingredientsRes.status === 'fulfilled') setIngredients(ingredientsRes.value);
+        if (cocktailsRes.status === 'fulfilled' && ingredientsRes.status === 'fulfilled') {
+          loadedBarIdRef.current = barId;
+        }
         if (recRes.status === 'fulfilled') setRecommended(recRes.value);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to sync bar data');
+        if (isCurrent()) {
+          setError(err instanceof Error ? err.message : 'Unable to sync bar data');
+        }
       } finally {
-        setIsLoading(false);
+        if (isCurrent()) setIsLoading(false);
       }
+    },
+    [cocktailsRef, ingredientsRef, setCocktails, setIngredients]
+  );
+
+  useEffect(
+    () => () => {
+      loadSeqRef.current += 1;
     },
     []
   );
@@ -376,7 +430,12 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     await SecureStore.deleteItemAsync(TOKEN_KEY).catch(() => undefined);
+    loadSeqRef.current += 1;
+    loadedBarIdRef.current = null;
+    ingredientsLoadRef.current = Promise.resolve(false);
     client.updateConfig({ token: null });
+    setIsLoading(false);
+    setCatalogStatus('complete');
     setToken(null);
     setUser(null);
     setRemoteSyncNotice(null);
@@ -481,6 +540,16 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const waitForAllIngredients = async (): Promise<boolean> => {
+    let pending: Promise<boolean>;
+    let loaded: boolean;
+    do {
+      pending = ingredientsLoadRef.current;
+      loaded = await pending;
+    } while (pending !== ingredientsLoadRef.current);
+    return loaded;
+  };
+
   const scanShelfPhoto = async (
     uri: string,
     meta?: PhotoUploadMeta
@@ -488,8 +557,13 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
     if (!token) {
       throw new Error('Sign in under the Account tab to scan your shelf with Gemini AI.');
     }
+    // Bottles missing from this list look new and get rolled back off the shelf below,
+    // so a scan must never start from a partial list.
+    if (!(await waitForAllIngredients())) {
+      throw new Error('Your full ingredient list has not loaded. Pull to refresh, then scan again.');
+    }
     const previousShelfIds = new Set(
-      ingredients.filter((i) => i.in_bar_shelf).map((i) => i.id)
+      ingredientsRef.current.filter((i) => i.in_bar_shelf).map((i) => i.id)
     );
     const res = await client.scanShelfFromPhotoUri(uri, meta);
     const matched = res.matched.map((m) => ({
@@ -590,6 +664,7 @@ export function MobileBarProvider({ children }: { children: React.ReactNode }) {
         recommended,
         unit,
         isLoading,
+        catalogStatus,
         error,
         cfConfigured,
         cfClientId,

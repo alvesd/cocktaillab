@@ -12,6 +12,7 @@ import {
   Wine,
   X,
 } from 'lucide-react';
+import { CatalogStatusNotice } from '../components/CatalogStatusNotice';
 import { useBar } from '../context/BarContext';
 import {
   ShelfScanConfirmModal,
@@ -309,6 +310,8 @@ export function ShelfView() {
           Shopping List ({shoppingCount})
         </button>
       </div>
+
+      <CatalogStatusNotice noun="ingredients" />
 
       {/* Ingredient Cards */}
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">

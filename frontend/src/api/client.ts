@@ -12,6 +12,7 @@ import type {
   UpdateMenuPayload,
   UserProfile,
 } from '../types/barAssistant';
+import { toCatalogPage, type CatalogPage } from '../utils/catalog';
 
 export interface ApiConfig {
   baseUrl: string;
@@ -62,6 +63,14 @@ export class BarAssistantClient {
     path: string,
     options: RequestInit & { includeBarHeader?: boolean } = {}
   ): Promise<T> {
+    const payload = await this.requestPayload(path, options);
+    return (payload?.data !== undefined ? payload.data : payload) as T;
+  }
+
+  private async requestPayload(
+    path: string,
+    options: RequestInit & { includeBarHeader?: boolean } = {}
+  ) {
     const { includeBarHeader = true, headers: extraHeaders, ...rest } = options;
     const base = this.config.baseUrl.replace(/\/+$/, '');
     const url = `${base}${path.startsWith('/') ? path : `/${path}`}`;
@@ -81,7 +90,7 @@ export class BarAssistantClient {
     const response = await fetch(url, { ...rest, headers });
 
     if (response.status === 204) {
-      return undefined as T;
+      return undefined;
     }
 
     const payload = await response.json().catch(() => null);
@@ -101,7 +110,7 @@ export class BarAssistantClient {
       throw new BarAssistantError(msg, response.status);
     }
 
-    return (payload?.data !== undefined ? payload.data : payload) as T;
+    return payload;
   }
 
   async getServerVersion(): Promise<{ version: string }> {
@@ -194,10 +203,11 @@ export class BarAssistantClient {
   }
 
   async getCocktails(params?: {
+    page?: number;
     perPage?: number;
     barShelfOnly?: boolean;
     search?: string;
-  }): Promise<Cocktail[]> {
+  }): Promise<CatalogPage<Cocktail>> {
     const query = new URLSearchParams();
     query.set('per_page', String(params?.perPage ?? 60));
     query.set('include', 'images,tags,glass,method,ingredients.ingredient,ratings');
@@ -207,7 +217,10 @@ export class BarAssistantClient {
     if (params?.search) {
       query.set('filter[name]', params.search);
     }
-    return this.request(`/cocktails?${query.toString()}`);
+    if (params?.page && params.page > 1) {
+      query.set('page', String(params.page));
+    }
+    return toCatalogPage(await this.requestPayload(`/cocktails?${query.toString()}`));
   }
 
   async getCocktail(idOrSlug: number | string): Promise<Cocktail> {
@@ -225,8 +238,11 @@ export class BarAssistantClient {
     });
   }
 
-  async getIngredients(perPage = 100): Promise<Ingredient[]> {
-    return this.request(`/ingredients?per_page=${perPage}&include=images`);
+  async getIngredients(perPage = 100, page = 1): Promise<CatalogPage<Ingredient>> {
+    const pageParam = page > 1 ? `&page=${page}` : '';
+    return toCatalogPage(
+      await this.requestPayload(`/ingredients?per_page=${perPage}&include=images${pageParam}`)
+    );
   }
 
   async batchAddToBarShelf(barId: number, ingredientIds: number[]): Promise<void> {
